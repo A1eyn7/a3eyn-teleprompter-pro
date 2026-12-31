@@ -1,5 +1,7 @@
 # ملقن استوديو `@a3eyn` الاحترافي — `A3EYN Studio Prompter (DJI 4P Tablet Edition)`
 
+### [⬇️ اضغط هنا لتحميل ملف الـ APK مباشرة للتابلت (`A3EYN-Teleprompter-Pro-v1.0.0.apk`)](https://github.com/A1eyn7/a3eyn-teleprompter-pro/raw/main/dist/A3EYN-Teleprompter-Pro-v1.0.0.apk)
+
 تطبيق أندرويد احترافي (`APK`) مصمّم خصيصاً لأجهزة **التابلت (Android Tablets)** والتصوير الاحترافي باستخدام **كاميرا DJI 4P** (سواء عبر جهاز ملقن بزجاج عاكس **Beam-Splitter** أمام العدسة، أو عبر **تثبيت التابلت مباشرة** فوق أو بجانب الكاميرا).
 
 ---
