@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/prompter_models.dart';
@@ -21,32 +20,30 @@ class RemoteScrollEvent {
 }
 
 class PrompterController extends ChangeNotifier {
-  static const String _prefsScriptsKey = 'a3eyn_prompter_scripts_v1';
-  static const String _prefsSettingsKey = 'a3eyn_prompter_settings_v1';
-  static const String _prefsActiveIdKey = 'a3eyn_prompter_active_id_v1';
+  static const String _prefsScriptsKey = 'a3eyn_prompter_scripts_v2';
+  static const String _prefsSettingsKey = 'a3eyn_prompter_settings_v2';
+  static const String _prefsActiveIdKey = 'a3eyn_prompter_active_id_v2';
 
   final StudioHardwareService hardware;
 
   List<ScriptDocument> _scripts = [];
   String _activeScriptId = '';
-  String _selectedCategory = 'الكل';
+  String _selectedCategory = 'جميع النصوص';
   String _searchQuery = '';
   PrompterSettings _settings = const PrompterSettings();
 
-  // حالة شاشة التلقين الحية
   bool _isStageOpen = false;
   bool _isPlaying = false;
   bool _isCountingDown = false;
   int _countdownRemaining = 0;
   bool _showClapperFlash = false;
-  double _scrollProgress = 0.0; // 0.0 .. 1.0
+  double _scrollProgress = 0.0;
   int _elapsedSeconds = 0;
+  DateTime? _playbackStartedAt;
 
-  // حالة الصوت والتمرير الذكي
   double _micLevel = 0.0;
   DateTime _lastVoiceDetectedAt = DateTime.fromMillisecondsSinceEpoch(0);
 
-  // حالة خادم التحكم اللاسلكي عبر Wi-Fi / QR
   bool _wifiServerRunning = false;
   String _wifiServerUrl = '';
   int _connectedRemoteClients = 0;
@@ -66,7 +63,6 @@ class PrompterController extends ChangeNotifier {
     _hwRemoteSub = hardware.hardwareRemoteStream.listen(_handleHardwareRemote);
   }
 
-  // Getters
   List<ScriptDocument> get allScripts => List.unmodifiable(_scripts);
   PrompterSettings get settings => _settings;
   String get selectedCategory => _selectedCategory;
@@ -84,11 +80,19 @@ class PrompterController extends ChangeNotifier {
   int get connectedRemoteClients => _connectedRemoteClients;
   Stream<RemoteScrollEvent> get scrollEvents => _scrollEventController.stream;
 
+  /// عامل التسارع الانسيابي في بداية الانطلاق (Ease-in 0.85s) لمنع القفز المفاجئ للنص
+  double get smoothVelocityMultiplier {
+    if (_playbackStartedAt == null) return 1.0;
+    final ms = DateTime.now().difference(_playbackStartedAt!).inMilliseconds;
+    if (ms >= 850) return 1.0;
+    final t = (ms / 850.0).clamp(0.15, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+  }
+
   bool get isVoiceActivelySpeaking {
     if (!_settings.voiceScrollEnabled) return true;
     if (_micLevel >= _settings.voiceThreshold) return true;
-    // مهلة 700 ملي ثانية بين الكلمات حتى لا يتقطع التمرير أثناء التنفس الطبيعي
-    return DateTime.now().difference(_lastVoiceDetectedAt).inMilliseconds < 700;
+    return DateTime.now().difference(_lastVoiceDetectedAt).inMilliseconds < 720;
   }
 
   bool get shouldAdvanceScroll =>
@@ -96,8 +100,8 @@ class PrompterController extends ChangeNotifier {
 
   List<ScriptDocument> get filteredScripts {
     return _scripts.where((doc) {
-      final matchesCat =
-          _selectedCategory == 'الكل' || doc.category == _selectedCategory;
+      final matchesCat = _selectedCategory == 'جميع النصوص' ||
+          doc.category == _selectedCategory;
       final q = _searchQuery.trim().toLowerCase();
       final matchesSearch = q.isEmpty ||
           doc.title.toLowerCase().contains(q) ||
@@ -190,8 +194,8 @@ class PrompterController extends ChangeNotifier {
   }
 
   Future<ScriptDocument> createNewScript({
-    String title = 'سكريبت ريلز جديد',
-    String category = 'ريلز إعلاني',
+    String title = 'نص تصوير جديد',
+    String category = 'مقاطع قصيرة',
     String? templateContent,
   }) async {
     final doc = ScriptDocument(
@@ -201,7 +205,16 @@ class PrompterController extends ChangeNotifier {
       targetSeconds: 55,
       updatedAt: DateTime.now(),
       content: templateContent ??
-          '[هوك]\n*أكبر غلطة* تحرق ميزانية إعلاناتك على ميتا بدون ما تنتبه!\n\n[وقفة 1ث]\n\n[قيمة]\nأغلب أصحاب المشاريع يركزون على الاستهداف وينسون إن *أول ٣ ثواني* من الفيديو هي اللي تحدد سعر النقرة.\nلما تغيّر الهوك لرسالة بيعية واضحة، تكلفة العميل تنزل للنص فوراً.\n\n[CTA]\nاكتب كلمة *خطة* بالتعليقات حتى أرسل لك قالب الفحص المجاني على الخاص.',
+          '''[مقدمة جاذبة]
+هل تعلم أن *الثواني الثلاث الأولى* من المقطع هي التي تحسم قرار المشاهد في المتابعة أو التجاوز؟
+
+[وقفة قصيرة]
+
+[الفكرة الرئيسية]
+عندما تبدأ حديثك مباشرةً بالمشكلة التي يبحث جمهورك عن حلٍّ لها، وتقدّم *خطوة عملية واضحة* بلغة واثقة وموجزة، ترتفع نسبة المشاهدة الكاملة ويتضاعف التفاعل الحقيقي مع محتواك.
+
+[دعوة لاتخاذ إجراء]
+احفظ هذا المقطع للرجوع إليه عند تجهيز تصويرك القادم، وشاركنا سؤالك في التعليقات.''',
     );
     _scripts = [doc, ..._scripts];
     _activeScriptId = doc.id;
@@ -232,10 +245,11 @@ class PrompterController extends ChangeNotifier {
   }
 
   Future<void> duplicateScript(String id) async {
-    final orig = _scripts.firstWhere((s) => s.id == id, orElse: () => activeScript);
+    final orig =
+        _scripts.firstWhere((s) => s.id == id, orElse: () => activeScript);
     final copy = orig.copyWith(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
-      title: '${orig.title} (نسخة)',
+      title: '${orig.title} (نسخة إضافية)',
       updatedAt: DateTime.now(),
     );
     _scripts = [copy, ..._scripts];
@@ -280,7 +294,27 @@ class PrompterController extends ChangeNotifier {
     _notifyAndBroadcast();
   }
 
-  /// التبديل الفوري بين وضع الزجاج العاكس (Beam-Splitter) ووضع التثبيت المباشر بجانب/فوق عدسة DJI
+  /// تفعيل أو إيقاف وضع تقسيم الشاشة لنصفين لوضع الكاميرا أمام التابلت
+  Future<void> toggleSplitScreenCameraMode({bool? forceValue}) async {
+    final next = forceValue ?? !_settings.splitScreenCameraMode;
+    await updateSettings(
+      _settings.copyWith(
+        splitScreenCameraMode: next,
+        // في وضع وضع الكاميرا مباشرة أمام التابلت نستخدم القراءة الطبيعية بدون عكس افتراضياً
+        mirrorMode: next && _settings.rigMode == RigMountMode.directMount
+            ? MirrorMode.none
+            : _settings.mirrorMode,
+      ),
+    );
+  }
+
+  /// تبديل موضعي نصف الكاميرا ونصف النص (يمين ↔ يسار أو أعلى ↔ أسفل)
+  Future<void> swapSplitHalves() async {
+    await updateSettings(
+      _settings.copyWith(cameraOnFirstHalf: !_settings.cameraOnFirstHalf),
+    );
+  }
+
   Future<void> applyRigMountMode(RigMountMode mode) async {
     if (mode == RigMountMode.beamSplitter) {
       await updateSettings(
@@ -304,15 +338,14 @@ class PrompterController extends ChangeNotifier {
     }
   }
 
-  /// معايرة المسافة مع عدسة DJI 4P لمنع ملاحظة حركة العين على التابلت
   Future<void> applyDjiDistancePreset(DjiDistancePreset preset) async {
     switch (preset) {
       case DjiDistancePreset.close07m:
         await updateSettings(
           _settings.copyWith(
             djiDistancePreset: preset,
-            eyeZoneWidthFactor: 0.52,
-            fontSize: 42.0,
+            eyeZoneWidthFactor: 0.54,
+            fontSize: 40.0,
           ),
         );
         break;
@@ -320,8 +353,8 @@ class PrompterController extends ChangeNotifier {
         await updateSettings(
           _settings.copyWith(
             djiDistancePreset: preset,
-            eyeZoneWidthFactor: 0.66,
-            fontSize: 54.0,
+            eyeZoneWidthFactor: 0.70,
+            fontSize: 50.0,
           ),
         );
         break;
@@ -329,8 +362,8 @@ class PrompterController extends ChangeNotifier {
         await updateSettings(
           _settings.copyWith(
             djiDistancePreset: preset,
-            eyeZoneWidthFactor: 0.84,
-            fontSize: 70.0,
+            eyeZoneWidthFactor: 0.86,
+            fontSize: 66.0,
           ),
         );
         break;
@@ -352,13 +385,13 @@ class PrompterController extends ChangeNotifier {
     await updateSettings(
       _settings.copyWith(
         scrollSpeed: updated,
-        targetDurationSeconds: 0, // إلغاء القفل الزمني عند تعديل السرعة يدوياً
+        targetDurationSeconds: 0,
       ),
     );
   }
 
   Future<void> adjustFontSize(double delta) async {
-    final updated = (_settings.fontSize + delta).clamp(26.0, 110.0);
+    final updated = (_settings.fontSize + delta).clamp(24.0, 110.0);
     await updateSettings(
       _settings.copyWith(
         fontSize: updated,
@@ -388,7 +421,14 @@ class PrompterController extends ChangeNotifier {
     }
   }
 
-  Future<void> enterPrompterStage({bool autoStart = false}) async {
+  Future<void> enterPrompterStage({
+    bool autoStart = false,
+    bool? splitScreenMode,
+  }) async {
+    if (splitScreenMode != null &&
+        splitScreenMode != _settings.splitScreenCameraMode) {
+      await toggleSplitScreenCameraMode(forceValue: splitScreenMode);
+    }
     _isStageOpen = true;
     await hardware.setKeepScreenOn(true);
     await hardware.setInterceptRemoteKeys(_settings.bluetoothVolumeRemote);
@@ -443,6 +483,7 @@ class PrompterController extends ChangeNotifier {
     _isPlaying = false;
     _isCountingDown = true;
     _countdownRemaining = _settings.countdownSeconds;
+    hardware.playCountdownTick();
     _notifyAndBroadcast();
 
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -452,6 +493,7 @@ class PrompterController extends ChangeNotifier {
         _isCountingDown = false;
         _triggerClapperThenPlay();
       } else {
+        hardware.playCountdownTick();
         _notifyAndBroadcast();
       }
     });
@@ -462,7 +504,7 @@ class PrompterController extends ChangeNotifier {
       _showClapperFlash = true;
       hardware.playClapperBeep();
       _notifyAndBroadcast();
-      Future.delayed(const Duration(milliseconds: 210), () {
+      Future.delayed(const Duration(milliseconds: 220), () {
         _showClapperFlash = false;
         playImmediate();
       });
@@ -474,6 +516,7 @@ class PrompterController extends ChangeNotifier {
   void playImmediate() {
     _cancelCountdown();
     _isPlaying = true;
+    _playbackStartedAt = DateTime.now();
     _lastVoiceDetectedAt = DateTime.now();
     _startElapsedTimer();
     _notifyAndBroadcast();
@@ -482,6 +525,7 @@ class PrompterController extends ChangeNotifier {
   void pause() {
     _cancelCountdown();
     _isPlaying = false;
+    _playbackStartedAt = null;
     _elapsedTimer?.cancel();
     _notifyAndBroadcast();
   }
@@ -500,7 +544,9 @@ class PrompterController extends ChangeNotifier {
   void nudgeScroll(double pixelsDelta) {
     _scrollEventController.add(
       RemoteScrollEvent(
-        pixelsDelta >= 0 ? RemoteScrollAction.nudgeDown : RemoteScrollAction.nudgeUp,
+        pixelsDelta >= 0
+            ? RemoteScrollAction.nudgeDown
+            : RemoteScrollAction.nudgeUp,
         pixelsDelta.abs(),
       ),
     );
@@ -526,7 +572,8 @@ class PrompterController extends ChangeNotifier {
   void onReachedEndOfScript() {
     if (_settings.loopScript) {
       _scrollProgress = 0.0;
-      _scrollEventController.add(const RemoteScrollEvent(RemoteScrollAction.restart));
+      _scrollEventController
+          .add(const RemoteScrollEvent(RemoteScrollAction.restart));
     } else {
       pause();
     }
@@ -627,13 +674,17 @@ class PrompterController extends ChangeNotifier {
       'eyeLinePos': (_settings.eyeLineVerticalPos * 100).round(),
       'rigMode': _settings.rigMode.name,
       'mirrorMode': _settings.mirrorMode.name,
+      'splitScreen': _settings.splitScreenCameraMode,
+      'splitAxis': _settings.splitAxis.name,
+      'cameraOnFirstHalf': _settings.cameraOnFirstHalf,
       'voiceScroll': _settings.voiceScrollEnabled,
       'clapperSync': _settings.djiClapperSync,
       'scriptId': doc.id,
       'scriptTitle': doc.title,
       'scriptContent': doc.content,
       'wordCount': doc.wordCount,
-      'estimatedSeconds': doc.estimatedDurationSeconds(wpm: _settings.estimatedWpm),
+      'estimatedSeconds':
+          doc.estimatedDurationSeconds(wpm: _settings.estimatedWpm),
       'currentLine': currentFocusSnippet,
       'markers': doc.extractMarkers().map((m) => m.toJson()).toList(),
       'scriptsList': _scripts
@@ -650,73 +701,69 @@ class PrompterController extends ChangeNotifier {
     final now = DateTime.now();
     return [
       ScriptDocument(
-        id: 'seed_meta_ads_reel',
-        title: 'ريلز إعلانات ميتا — ليش حملاتك غالية؟ (50 ثانية)',
-        category: 'ريلز إعلاني',
+        id: 'seed_split_camera_guide',
+        title: 'دليل التصوير الاحترافي بتقسيم الشاشة مع الكاميرا',
+        category: 'معايرة الكاميرا',
+        isFavorite: true,
+        targetSeconds: 45,
+        updatedAt: now,
+        content: '''[مقدمة جاذبة]
+مرحباً بك في *ملقن الاستوديو الاحترافي* المصمم خصيصاً لأجهزة الآيباد والتابلت وكاميرات التصوير الحديثة.
+
+[وقفة قصيرة]
+
+[الفكرة الرئيسية]
+عند تفعيل *وضع تقسيم الشاشة لنصفين*، ضع عدسة الكاميرا مباشرةً أمام المنطقة المخصصة لها على أحد نصفي الشاشة.
+بمجرد الضغط على زر *بدء التصوير*، يتحول النصف الموجود خلف الكاميرا إلى اللون الأسود المعتم تماماً لمنع أي انعكاس ضوئي على العدسة، بينما ينساب النص بوضوح تام في النصف المقابل بمحاذاة العدسة مباشرة.
+
+[دعوة لاتخاذ إجراء]
+جرّب الآن تبديل اتجاه التقسيم أو التحكم في السرعة لاسلكياً عبر مسح رمز الاستجابة السريعة بهاتفك.''',
+      ),
+      ScriptDocument(
+        id: 'seed_marketing_reel',
+        title: 'إعلان تسويقي — سر نجاح الحملات الإعلانية الممولة',
+        category: 'إعلان تسويقي',
         isFavorite: true,
         targetSeconds: 50,
-        updatedAt: now,
-        content: '''[هوك]
-إذا إعلاناتك على ميتا تصرف ميزانية بدون رسائل حقيقية، *المشكلة مو بالاستهداف*.. المشكلة بأول ٣ ثواني!
+        updatedAt: now.subtract(const Duration(hours: 1)),
+        content: '''[مقدمة جاذبة]
+إذا كانت حملاتك الإعلانية تستهلك الميزانية دون تحقيق مبيعات فعلية، فالمشكلة غالباً *ليست في إعدادات الاستهداف*، بل في الثواني الثلاث الأولى من رسالتك!
 
-[وقفة 1ث]
+[وقفة قصيرة]
 
-[قيمة]
-خوارزمية ميتا اليوم تقرأ *سلوك المشاهد* على الفيديو مالتك قبل أي اهتمامات تحددها بمدير الإعلانات.
-لما تبدأ الفيديو بمقدمة ترحيبية باردة، الناس تسوي سكيب، وميتا ترفع عليك سعر الألف ظهور فوراً.
-
-[تغيير نبرة]
-الحل بسيط ومجرب بالسوق العراقي والخليجي:
-١. ابدأ بالمشكلة اللي توجع عميلك مباشرة بدون مقدمات.
-٢. اعرض *نتيجة رقمية واضحة* أو إثبات عملي بوسط الفيديو.
-٣. اختم بطلب واحد واضح فقط بدون تشتيت.
-
-[وقفة 1ث]
-
-[CTA]
-اكتب كلمة *إعلان* بالتعليقات حتى أدزلك قائمة فحص الإعلانات الرابحة على الخاص.''',
-      ),
-      ScriptDocument(
-        id: 'seed_dji_calibration',
-        title: 'اختبار معايرة عدسة DJI 4P والزجاج العاكس',
-        category: 'معايرة DJI',
-        isFavorite: true,
-        targetSeconds: 40,
-        updatedAt: now.subtract(const Duration(hours: 2)),
-        content: '''[هوك]
-هذا النص مخصص لمعايرة *خط النظر وعدسة DJI 4P* على التابلت قبل بدء التصوير الرسمي.
-
-[وقفة 1ث]
-
-[قيمة]
-خلّي عينك ثابتة داخل *الشريط البرتقالي* بوسط الشاشة.
-إذا كنت تستخدم الزجاج العاكس أمام العدسة، تأكد إن وضع *عكس المرآة* مفعّل وإن الخلفية سوداء بالكامل.
-وإذا التابلت مثبت فوق أو بجانب الكاميرا، اختَر *وضع التثبيت المباشر* وقرّب النص لحافة العدسة حتى ما تبيّن حركة عينك يمين ويسار.
-
-[CTA]
-امسح *كود QR* بموبايلك الآن وجرّب تغيير السرعة وإيقاف النص لاسلكياً وأنت بمكانك أمام الكاميرا!''',
-      ),
-      ScriptDocument(
-        id: 'seed_sales_case_study',
-        title: 'دراسة حالة — مضاعفة مبيعات متجر بكتابة المحتوى البيعي',
-        category: 'بيع مباشر',
-        isFavorite: false,
-        targetSeconds: 58,
-        updatedAt: now.subtract(const Duration(days: 1)),
-        content: '''[هوك]
-نفس المنتج، ونفس الميزانية الإعلانية.. بس المبيعات قفزت *٣ أضعاف* خلال ١٤ يوم فقط!
-
-[وقفة 1ث]
-
-[قيمة]
-شنو اللي غيّرناه؟ وقفنا الكلام العام عن جودة المنتج، وكتبنا *سكريبت بيعي* يجاوب على أكبر اعتراض ببال المشتري قبل ما يسأله.
-العميل ما يشتري مواصفات.. العميل يشتري *النتيجة والضمان* اللي يريّح باله.
+[الفكرة الرئيسية]
+منصات الإعلان الحديثة تقيس *تفاعل المشاهد الحقيقي* مع المقطع قبل أي عامل آخر.
+عندما تبدأ بمقدمة تقليدية بطيئة، يتجاوز الجمهور إعلانك سريعاً فترتفع تكلفة الوصول تلقائياً.
 
 [نبرة حماسية]
-لما تربط الإعلان بصفحة أو رسالة واتساب تكمل نفس الفكرة البيعية، نسبة الإغلاق تتضاعف تلقائياً.
+لتحقيق أفضل عائد استثماري من إعلاناتك، التزم بثلاث قواعد ذهبية:
+أولاً: ابدأ بتسمية المشكلة التي تشغل عميلك بوضوح تام.
+ثانياً: اعرض *نتيجة عملية موثقة* تمنحه الثقة في الحل الذي تقدمه.
+ثالثاً: اختم بطلب واحد مباشر بعيداً عن التشتيت.
 
-[CTA]
-راسلني بكلمة *مبيعات* على الخاص إذا تريد نراجع حملتك الإعلانية خطوة بخطوة.''',
+[وقفة قصيرة]
+
+[دعوة لاتخاذ إجراء]
+تواصل معنا اليوم عبر الرابط المرفق للحصول على خطة مراجعة متكاملة لحملاتك الإعلانية.''',
+      ),
+      ScriptDocument(
+        id: 'seed_educational_episode',
+        title: 'مقطع تعليمي — ثلاث ركائز لبناء الثقة أمام الكاميرا',
+        category: 'محتوى تعليمي',
+        isFavorite: false,
+        targetSeconds: 52,
+        updatedAt: now.subtract(const Duration(days: 1)),
+        content: '''[مقدمة جاذبة]
+الظهور الاحترافي أمام الكاميرا لا يعتمد على الحفظ الحرفي، بل يعتمد على *ثبات النظرة ووضوح النبرة*.
+
+[وقفة قصيرة]
+
+[الفكرة الرئيسية]
+أهم ما يميز المتحدث المحترف هو الحفاظ على *التواصل البصري المباشر* مع العدسة دون أن يلاحظ المشاهد حركة العينين أثناء القراءة.
+لذلك يضبط هذا الملقن عرض السطور بدقة مدروسة، ويمنحك مؤشرات التوقف والتلوين الصوتي في الوقت المناسب تماماً.
+
+[دعوة لاتخاذ إجراء]
+احفظ هذا النص كنموذج تدريبي، وابدأ تسجيل مقاطعك القادمة بثقة وانسيابية كاملة.''',
       ),
     ];
   }

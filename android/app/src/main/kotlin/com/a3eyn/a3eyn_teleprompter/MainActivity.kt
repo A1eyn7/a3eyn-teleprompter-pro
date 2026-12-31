@@ -70,15 +70,29 @@ class MainActivity : FlutterActivity() {
                     interceptRemoteKeys = call.argument<Boolean>("enabled") ?: false
                     result.success(true)
                 }
-                "playClapperBeep" -> {
+                "playCountdownTick" -> {
                     try {
-                        val toneGen = ToneGenerator(AudioManager.STREAM_MUSIC, 100)
-                        toneGen.startTone(ToneGenerator.TONE_PROP_BEEP, 180)
+                        val toneGen = ToneGenerator(AudioManager.STREAM_MUSIC, 70)
+                        toneGen.startTone(ToneGenerator.TONE_PROP_ACK, 75)
                         mainHandler.postDelayed({
                             try {
                                 toneGen.release()
                             } catch (_: Exception) {}
-                        }, 300)
+                        }, 160)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
+                "playClapperBeep" -> {
+                    try {
+                        val toneGen = ToneGenerator(AudioManager.STREAM_MUSIC, 100)
+                        toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 200)
+                        mainHandler.postDelayed({
+                            try {
+                                toneGen.release()
+                            } catch (_: Exception) {}
+                        }, 320)
                         result.success(true)
                     } catch (e: Exception) {
                         result.success(false)

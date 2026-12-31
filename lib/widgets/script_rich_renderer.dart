@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/prompter_models.dart';
 import '../theme/a3eyn_theme.dart';
 
-/// يعرض سطور السكريبت مع تمييز وسوم الإخراج الملونة مثل [هوك]، [قيمة]، [CTA]، [وقفة]، والكلمات المحاطة بـ *نجمتين*
+/// عارض النصوص الاحترافي مع تلوين وسوم الإخراج والكلمات المميزة بـ *نجمتين* وتوسيط متوازن للشارات
 class ScriptRichRenderer extends StatelessWidget {
   final String content;
   final PrompterSettings settings;
@@ -21,12 +21,13 @@ class ScriptRichRenderer extends StatelessWidget {
   Widget build(BuildContext context) {
     final lines = content.split('\n');
     final effectiveFontSize = settings.fontSize * scaleFactor;
+    final selectedFont = settings.fontChoice.fontFamily;
 
     return Column(
       crossAxisAlignment: _crossAxisForAlign(settings.textAlign),
       children: [
         for (int i = 0; i < lines.length; i++)
-          _buildLineWidget(lines[i], effectiveFontSize),
+          _buildLineWidget(lines[i], effectiveFontSize, selectedFont),
       ],
     );
   }
@@ -42,49 +43,67 @@ class ScriptRichRenderer extends StatelessWidget {
     }
   }
 
-  Widget _buildLineWidget(String rawLine, double fontSize) {
+  Widget _buildLineWidget(String rawLine, double fontSize, String fontFamily) {
     final trimmed = rawLine.trim();
     if (trimmed.isEmpty) {
-      return SizedBox(height: fontSize * 0.65);
+      return SizedBox(height: fontSize * 0.60);
     }
 
-    // فحص سطر الوقفة الكامل [وقفة ...] أو [PAUSE]
+    // شريط الوقفة الإخراجية [وقفة ...]
     final pauseOnlyMatch =
         RegExp(r'^\[(وقفة|pause)([^\]]*)\]$', caseSensitive: false)
             .firstMatch(trimmed);
     if (pauseOnlyMatch != null) {
       final detail = (pauseOnlyMatch.group(2) ?? '').trim();
+      final badgeText = detail.isEmpty
+          ? 'وقفة قصيرة • حافظ على تواصلك البصري مع العدسة'
+          : 'وقفة $detail • حافظ على ثبات نظرك في العدسة';
+
       return Padding(
-        padding: EdgeInsets.symmetric(vertical: fontSize * 0.32),
+        padding: EdgeInsets.symmetric(vertical: fontSize * 0.34),
         child: Container(
           padding: EdgeInsets.symmetric(
-            horizontal: fontSize * 0.45,
-            vertical: fontSize * 0.14,
+            horizontal: (fontSize * 0.48).clamp(14.0, 28.0),
+            vertical: (fontSize * 0.18).clamp(6.0, 14.0),
           ),
           decoration: BoxDecoration(
-            color: A3eynColors.gold.withValues(alpha: 0.16),
+            gradient: LinearGradient(
+              colors: [
+                A3eynColors.gold.withValues(alpha: 0.22),
+                A3eynColors.gold.withValues(alpha: 0.08),
+              ],
+            ),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: A3eynColors.gold.withValues(alpha: 0.65),
-              width: 1.5,
+              color: A3eynColors.gold.withValues(alpha: 0.72),
+              width: 1.4,
             ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
                 Icons.pause_circle_filled_rounded,
                 color: A3eynColors.gold,
-                size: fontSize * 0.55,
+                size: (fontSize * 0.52).clamp(16.0, 34.0),
               ),
-              SizedBox(width: fontSize * 0.2),
-              Text(
-                detail.isEmpty ? 'وقفة تنفّس وتثبيت نظر بالعدسة' : 'وقفة $detail',
-                style: TextStyle(
-                  fontFamily: 'Cairo',
-                  fontSize: (fontSize * 0.46).clamp(13.0, 42.0),
-                  fontWeight: FontWeight.w700,
-                  color: A3eynColors.gold,
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  badgeText,
+                  textAlign: TextAlign.center,
+                  textHeightBehavior: const TextHeightBehavior(
+                    applyHeightToFirstAscent: false,
+                    applyHeightToLastDescent: false,
+                  ),
+                  style: TextStyle(
+                    fontFamily: A3eynTheme.uiFont,
+                    fontSize: (fontSize * 0.42).clamp(13.0, 30.0),
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                    color: A3eynColors.gold,
+                  ),
                 ),
               ),
             ],
@@ -93,17 +112,72 @@ class ScriptRichRenderer extends StatelessWidget {
       );
     }
 
-    // بناء الفقرة الغنية بالوسوم والكلمات المشددة *...*
+    // شارة عنوان المشهد المستقل على سطر منفرد مثل [مقدمة جاذبة]
+    final standaloneCueMatch = RegExp(r'^\[([^\]]+)\]$').firstMatch(trimmed);
+    if (standaloneCueMatch != null) {
+      final cueLabel = standaloneCueMatch.group(1)!.trim();
+      final cueColor = _colorForCue(cueLabel);
+      return Padding(
+        padding: EdgeInsets.only(top: fontSize * 0.25, bottom: fontSize * 0.24),
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: (fontSize * 0.42).clamp(12.0, 24.0),
+            vertical: (fontSize * 0.14).clamp(5.0, 12.0),
+          ),
+          decoration: BoxDecoration(
+            color: cueColor.withValues(alpha: 0.18),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: cueColor, width: 1.5),
+            boxShadow: settings.cinemaEffects
+                ? [
+                    BoxShadow(
+                      color: cueColor.withValues(alpha: 0.22),
+                      blurRadius: 12,
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                _iconForCue(cueLabel),
+                size: (fontSize * 0.46).clamp(14.0, 28.0),
+                color: cueColor,
+              ),
+              const SizedBox(width: 7),
+              Text(
+                cueLabel,
+                textAlign: TextAlign.center,
+                textHeightBehavior: const TextHeightBehavior(
+                  applyHeightToFirstAscent: false,
+                  applyHeightToLastDescent: false,
+                ),
+                style: TextStyle(
+                  fontFamily: A3eynTheme.uiFont,
+                  fontSize: (fontSize * 0.46).clamp(13.5, 32.0),
+                  fontWeight: FontWeight.w700,
+                  height: 1.15,
+                  color: cueColor,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final spans = _parseRichSpans(rawLine, fontSize);
 
     return Padding(
-      padding: EdgeInsets.only(bottom: fontSize * 0.28),
+      padding: EdgeInsets.only(bottom: fontSize * 0.30),
       child: RichText(
         textAlign: settings.textAlign,
         textDirection: TextDirection.rtl,
         text: TextSpan(
           style: TextStyle(
-            fontFamily: 'Cairo',
+            fontFamily: fontFamily,
             fontSize: fontSize,
             height: settings.lineHeight,
             fontWeight: settings.fontWeight,
@@ -136,22 +210,27 @@ class ScriptRichRenderer extends StatelessWidget {
             child: Container(
               margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               padding: EdgeInsets.symmetric(
-                horizontal: (fontSize * 0.30).clamp(8.0, 20.0),
-                vertical: (fontSize * 0.08).clamp(2.0, 8.0),
+                horizontal: (fontSize * 0.28).clamp(9.0, 18.0),
+                vertical: (fontSize * 0.08).clamp(3.0, 8.0),
               ),
               decoration: BoxDecoration(
-                color: cueColor.withValues(alpha: 0.22),
+                color: cueColor.withValues(alpha: 0.20),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: cueColor, width: 1.5),
+                border: Border.all(color: cueColor, width: 1.3),
               ),
               child: Text(
                 bracketCue,
+                textAlign: TextAlign.center,
+                textHeightBehavior: const TextHeightBehavior(
+                  applyHeightToFirstAscent: false,
+                  applyHeightToLastDescent: false,
+                ),
                 style: TextStyle(
-                  fontFamily: 'Cairo',
-                  fontSize: (fontSize * 0.52).clamp(13.0, 44.0),
-                  fontWeight: FontWeight.w800,
+                  fontFamily: A3eynTheme.uiFont,
+                  fontSize: (fontSize * 0.45).clamp(12.5, 32.0),
+                  fontWeight: FontWeight.w700,
                   color: cueColor,
-                  height: 1.2,
+                  height: 1.15,
                 ),
               ),
             ),
@@ -163,9 +242,15 @@ class ScriptRichRenderer extends StatelessWidget {
             text: starredWord,
             style: TextStyle(
               color: palette.emphasisText,
-              fontWeight: FontWeight.w900,
-              decoration: TextDecoration.underline,
-              decorationColor: palette.emphasisText.withValues(alpha: 0.55),
+              fontWeight: FontWeight.w700,
+              shadows: settings.cinemaEffects
+                  ? [
+                      Shadow(
+                        color: palette.emphasisText.withValues(alpha: 0.45),
+                        blurRadius: 10,
+                      ),
+                    ]
+                  : null,
             ),
           ),
         );
@@ -183,18 +268,43 @@ class ScriptRichRenderer extends StatelessWidget {
 
   Color _colorForCue(String cue) {
     final lower = cue.toLowerCase();
-    if (lower.contains('هوك') || lower.contains('hook')) {
+    if (lower.contains('مقدمة') ||
+        lower.contains('هوك') ||
+        lower.contains('hook') ||
+        lower.contains('افتتاح')) {
       return A3eynColors.accentOrange;
     }
-    if (lower.contains('cta') || lower.contains('طلب') || lower.contains('ختام')) {
+    if (lower.contains('دعوة') ||
+        lower.contains('ختام') ||
+        lower.contains('خاتمة') ||
+        lower.contains('cta') ||
+        lower.contains('طلب')) {
       return A3eynColors.emerald;
     }
-    if (lower.contains('قيمة') || lower.contains('value') || lower.contains('نتيجة')) {
+    if (lower.contains('قيمة') ||
+        lower.contains('فكرة') ||
+        lower.contains('محور') ||
+        lower.contains('نتيجة') ||
+        lower.contains('value')) {
       return A3eynColors.gold;
     }
     if (lower.contains('وقفة') || lower.contains('pause')) {
       return A3eynColors.gold;
     }
-    return const Color(0xFF38BDF8);
+    return A3eynColors.skyInfo;
+  }
+
+  IconData _iconForCue(String cue) {
+    final lower = cue.toLowerCase();
+    if (lower.contains('مقدمة') || lower.contains('هوك')) {
+      return Icons.bolt_rounded;
+    }
+    if (lower.contains('دعوة') || lower.contains('خاتمة') || lower.contains('cta')) {
+      return Icons.ads_click_rounded;
+    }
+    if (lower.contains('قيمة') || lower.contains('فكرة') || lower.contains('محور')) {
+      return Icons.auto_awesome_rounded;
+    }
+    return Icons.record_voice_over_rounded;
   }
 }

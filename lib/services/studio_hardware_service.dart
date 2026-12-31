@@ -49,6 +49,14 @@ class StudioHardwareService {
     } catch (_) {}
   }
 
+  Future<void> playCountdownTick() async {
+    try {
+      await _channel.invokeMethod('playCountdownTick');
+    } catch (_) {
+      SystemSound.play(SystemSoundType.click);
+    }
+  }
+
   Future<void> playClapperBeep() async {
     try {
       await _channel.invokeMethod('playClapperBeep');

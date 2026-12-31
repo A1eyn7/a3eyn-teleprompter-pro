@@ -18,10 +18,12 @@ void main() async {
 
 class A3eynTeleprompterApp extends StatefulWidget {
   final PrompterController controller;
+  final bool enableWifiServer;
 
   const A3eynTeleprompterApp({
     super.key,
     required this.controller,
+    this.enableWifiServer = true,
   });
 
   @override
@@ -37,11 +39,18 @@ class _A3eynTeleprompterAppState extends State<A3eynTeleprompterApp> {
     super.initState();
     _wifiServer = WifiDirectorServer(
       controller: widget.controller,
-      onRemoteStageToggle: ({required bool open, bool autoStart = false}) async {
+      onRemoteStageToggle: ({
+        required bool open,
+        bool autoStart = false,
+        bool? splitScreenMode,
+      }) async {
         final nav = _navKey.currentState;
         if (nav == null) return;
         if (open && !widget.controller.isStageOpen) {
-          await widget.controller.enterPrompterStage(autoStart: autoStart);
+          await widget.controller.enterPrompterStage(
+            autoStart: autoStart,
+            splitScreenMode: splitScreenMode,
+          );
           nav.push(
             MaterialPageRoute(
               builder: (_) => PrompterStageScreen(controller: widget.controller),
@@ -55,7 +64,9 @@ class _A3eynTeleprompterAppState extends State<A3eynTeleprompterApp> {
         }
       },
     );
-    _wifiServer.startOrRefresh();
+    if (widget.enableWifiServer) {
+      _wifiServer.startOrRefresh();
+    }
   }
 
   @override
@@ -68,7 +79,7 @@ class _A3eynTeleprompterAppState extends State<A3eynTeleprompterApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'A3EYN Studio Prompter',
+      title: 'ملقن الاستوديو الاحترافي',
       debugShowCheckedModeBanner: false,
       navigatorKey: _navKey,
       theme: A3eynTheme.buildDarkStudioTheme(),

@@ -2,43 +2,80 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import '../theme/a3eyn_theme.dart';
 
-/// وضع تثبيت التابلت مع كاميرا DJI
+/// وضع تثبيت التابلت مع الكاميرا
 enum RigMountMode {
-  beamSplitter, // زجاج عاكس أمام عدسة DJI (يفعّل Mirror X + OLED أسود نقي + سطوع كامل)
-  directMount,  // تثبيت مباشر فوق أو بجانب عدسة DJI (بدون عكس + محاذاة لحافة العدسة)
+  beamSplitter, // زجاج عاكس أمام العدسة (عكس أفقي للنص + خلفية سوداء معتمة)
+  directMount,  // تثبيت مباشر أمام أو قرب الكاميرا (قراءة طبيعية بدون عكس)
 }
 
-/// وضع عكس الشاشة (4 اتجاهات لأي وضعية للزجاج العاكس أو الحامل)
+/// اتجاه تقسيم الشاشة لنصفين عند وضع الكاميرا أمام الآيباد أو التابلت
+enum SplitAxisMode {
+  sideBySide, // تقسيم جانبي: نصف أيمن ونصف أيسر (مثالي للوضع الأفقي للتابلت)
+  topBottom,  // تقسيم طولي: نصف علوي ونصف سفلي (مثالي للوضع العمودي للتابلت)
+}
+
+/// وضع عكس النص (٤ اتجاهات)
 enum MirrorMode {
-  none,       // قراءة عادية
-  horizontal, // عكس أفقي (قياسي للزجاج العاكس 45 درجة)
+  none,       // قراءة طبيعية
+  horizontal, // عكس أفقي للزجاج العاكس
   vertical,   // عكس عمودي
-  both,       // دوران 180 درجة
+  both,       // تدوير كامل ١٨٠ درجة
 }
 
-/// موقع عدسة كاميرا DJI بالنسبة للتابلت (لتقريب عمود القراءة لأقرب نقطة للعدسة)
+/// موقع عدسة الكاميرا بالنسبة لشاشة التابلت في الوضع الكامل
 enum LensEdgePosition {
-  center, // وسط الزجاج العاكس
-  top,    // العدسة أعلى التابلت
-  bottom, // العدسة أسفل التابلت
-  right,  // العدسة يمين التابلت
-  left,   // العدسة يسار التابلت
+  center, // منتصف الشاشة
+  top,    // أعلى الشاشة
+  bottom, // أسفل الشاشة
+  right,  // يمين الشاشة
+  left,   // يسار الشاشة
 }
 
-/// معايرة المسافة ومجال رؤية عدسة DJI 4P لمنع تشتت حركة العين يميناً ويساراً
+/// معايرة المسافة بين المتحدث وعدسة الكاميرا لمنع تشتت حركة العين
 enum DjiDistancePreset {
-  close07m,  // قريب 0.6 - 0.8 م (عدسة واسعة / ريلز قريب)
-  medium13m, // متوسط 1.2 - 1.5 م (استوديو قياسي)
-  far22m,    // بعيد 2.0 - 3.0 م (لقطة واسعة / وقوف)
+  close07m,  // مسافة قريبة (٧٠ سم)
+  medium13m, // مسافة متوسطة (١٫٣ متر)
+  far22m,    // مسافة بعيدة (٢٫٢ متر فأكثر)
   custom,    // تخصيص يدوي
 }
 
-/// ثيم ألوان شاشة التلقين
+/// الخط العربي المختار لشاشة التلقين
+enum PrompterFontChoice {
+  ibmPlex, // خط آي بي إم العربي المتوازن
+  tajawal, // خط تجوّل الانسيابي
+  cairo,   // خط القاهرة العريض
+}
+
+extension PrompterFontChoiceExt on PrompterFontChoice {
+  String get fontFamily {
+    switch (this) {
+      case PrompterFontChoice.ibmPlex:
+        return 'IBMPlexSansArabic';
+      case PrompterFontChoice.tajawal:
+        return 'Tajawal';
+      case PrompterFontChoice.cairo:
+        return 'Cairo';
+    }
+  }
+
+  String get arabicLabel {
+    switch (this) {
+      case PrompterFontChoice.ibmPlex:
+        return 'آي بي إم العربي';
+      case PrompterFontChoice.tajawal:
+        return 'تجوّل الاحترافي';
+      case PrompterFontChoice.cairo:
+        return 'القاهرة العريض';
+    }
+  }
+}
+
+/// السمة اللونية لشاشة التلقين
 enum PrompterColorTheme {
-  oledStudio,     // أسود OLED #000000 + نص أبيض ناصع + وسوم برتقالي وذهبي
-  cinemaYellow,   // أسود OLED #000000 + نص أصفر سينمائي فائق التباين للزجاج العاكس القوي
-  broadcastGreen, // أسود OLED #000000 + نص أخضر استوديو مريح للعين
-  navyDirect,     // كحلي @a3eyn داكن للقراءة المباشرة بدون زجاج عاكس
+  oledStudio,     // أسود نقي مع نص أبيض ناصع
+  cinemaYellow,   // أسود نقي مع نص أصفر عالي التباين
+  broadcastGreen, // أسود نقي مع نص أخضر تلفزيوني
+  navyDirect,     // كحلي داكن مريح للعين
 }
 
 class PrompterThemePalette {
@@ -64,7 +101,7 @@ class PrompterThemePalette {
           primaryText: Colors.white,
           emphasisText: A3eynColors.accentOrange,
           focusBandColor: A3eynColors.accentOrange,
-          label: 'OLED استوديو نقي',
+          label: 'أسود نقي وأبيض ناصع',
         );
       case PrompterColorTheme.cinemaYellow:
         return const PrompterThemePalette(
@@ -72,7 +109,7 @@ class PrompterThemePalette {
           primaryText: Color(0xFFFFEA00),
           emphasisText: Color(0xFFFF741F),
           focusBandColor: Color(0xFFFFEA00),
-          label: 'أصفر سينمائي للزجاج العاكس',
+          label: 'أصفر سينمائي عالي التباين',
         );
       case PrompterColorTheme.broadcastGreen:
         return const PrompterThemePalette(
@@ -88,7 +125,7 @@ class PrompterThemePalette {
           primaryText: Color(0xFFF8FAFC),
           emphasisText: A3eynColors.gold,
           focusBandColor: A3eynColors.accentOrange,
-          label: 'كحلي @a3eyn للقراءة المباشرة',
+          label: 'كحلي داكن مريح للعين',
         );
     }
   }
@@ -99,38 +136,56 @@ class PrompterSettings {
   final MirrorMode mirrorMode;
   final LensEdgePosition lensEdgePosition;
   final DjiDistancePreset djiDistancePreset;
-  final double scrollSpeed; // سرعة التمرير (15 - 240 بكسل/ثانية)
-  final int targetDurationSeconds; // 0 = سرعة يدوية، >0 = ضبط تلقائي للانتهاء في مدة محددة
-  final double fontSize; // 26 - 110
-  final double fontWeightValue; // 500 - 800
-  final double lineHeight; // 1.25 - 2.2
-  final double eyeZoneWidthFactor; // 0.35 - 0.96 (تحديد عرض السطر لمنع حركة حدقة العين)
-  final double eyeLineVerticalPos; // 0.18 - 0.80 (موقع خط النظر العمودي)
-  final bool focusDimming; // تعتيم الأسطر خارج شريط التركيز
-  final int countdownSeconds; // 0, 3, 5, 10
-  final bool djiClapperSync; // فلاش + نغمة كلاكيت لمزامنة كاميرا DJI
-  final bool maxBrightnessOnPrompt; // رفع سطوع التابلت 100% تلقائياً للزجاج العاكس
-  final bool voiceScrollEnabled; // التمرير الصوتي الذكي (يتحرك مع الكلام ويقف مع السكوت)
-  final double voiceThreshold; // حساسية التقاط الصوت (0.05 - 0.55)
-  final bool bluetoothVolumeRemote; // التحكم عبر ريموت البلوتوث وأزرار الصوت
+  final PrompterFontChoice fontChoice;
+
+  // خاصية تقسيم الشاشة لنصفين لوضع الكاميرا أمام الآيباد أو التابلت
+  final bool splitScreenCameraMode;
+  final SplitAxisMode splitAxis;
+  final bool cameraOnFirstHalf; // true: الكاميرا في النصف الأول (الأيمن/العلوي)، false: في النصف الثاني
+  final double splitRatio; // 0.35 .. 0.65 (الافتراضي 0.50 = نصفين متساويين)
+  final bool pureBlackBehindCamera; // إعتام كامل خلف الكاميرا أثناء التصوير لمنع انعكاس الضوء
+
+  // إعدادات النص والتمرير والمؤثرات
+  final double scrollSpeed;
+  final int targetDurationSeconds;
+  final double fontSize;
+  final double fontWeightValue;
+  final double lineHeight;
+  final double eyeZoneWidthFactor;
+  final double eyeLineVerticalPos;
+  final bool focusDimming;
+  final bool cinemaEffects; // المؤثرات البصرية والضوئية وحلقة العد التنازلي
+  final int countdownSeconds;
+  final bool djiClapperSync;
+  final bool maxBrightnessOnPrompt;
+  final bool voiceScrollEnabled;
+  final double voiceThreshold;
+  final bool bluetoothVolumeRemote;
   final PrompterColorTheme colorTheme;
   final TextAlign textAlign;
   final bool showHudOverlay;
   final bool loopScript;
 
   const PrompterSettings({
-    this.rigMode = RigMountMode.beamSplitter,
-    this.mirrorMode = MirrorMode.horizontal,
+    this.rigMode = RigMountMode.directMount,
+    this.mirrorMode = MirrorMode.none,
     this.lensEdgePosition = LensEdgePosition.center,
     this.djiDistancePreset = DjiDistancePreset.medium13m,
+    this.fontChoice = PrompterFontChoice.ibmPlex,
+    this.splitScreenCameraMode = false,
+    this.splitAxis = SplitAxisMode.sideBySide,
+    this.cameraOnFirstHalf = true,
+    this.splitRatio = 0.50,
+    this.pureBlackBehindCamera = true,
     this.scrollSpeed = 68.0,
     this.targetDurationSeconds = 0,
-    this.fontSize = 52.0,
+    this.fontSize = 48.0,
     this.fontWeightValue = 700.0,
-    this.lineHeight = 1.58,
-    this.eyeZoneWidthFactor = 0.66,
-    this.eyeLineVerticalPos = 0.36,
+    this.lineHeight = 1.62,
+    this.eyeZoneWidthFactor = 0.72,
+    this.eyeLineVerticalPos = 0.38,
     this.focusDimming = true,
+    this.cinemaEffects = true,
     this.countdownSeconds = 3,
     this.djiClapperSync = true,
     this.maxBrightnessOnPrompt = true,
@@ -149,13 +204,11 @@ class PrompterSettings {
       mirrorMode == MirrorMode.vertical || mirrorMode == MirrorMode.both;
 
   FontWeight get fontWeight {
-    if (fontWeightValue >= 800) return FontWeight.w800;
-    if (fontWeightValue >= 700) return FontWeight.w700;
+    if (fontWeightValue >= 750) return FontWeight.w700;
     if (fontWeightValue >= 600) return FontWeight.w600;
     return FontWeight.w500;
   }
 
-  /// تحويل سرعة البكسل التقريبية إلى معدل كلمات في الدقيقة لعرضها للمذيع
   int get estimatedWpm => (75 + (scrollSpeed * 0.95)).round().clamp(70, 260);
 
   PrompterSettings copyWith({
@@ -163,6 +216,12 @@ class PrompterSettings {
     MirrorMode? mirrorMode,
     LensEdgePosition? lensEdgePosition,
     DjiDistancePreset? djiDistancePreset,
+    PrompterFontChoice? fontChoice,
+    bool? splitScreenCameraMode,
+    SplitAxisMode? splitAxis,
+    bool? cameraOnFirstHalf,
+    double? splitRatio,
+    bool? pureBlackBehindCamera,
     double? scrollSpeed,
     int? targetDurationSeconds,
     double? fontSize,
@@ -171,6 +230,7 @@ class PrompterSettings {
     double? eyeZoneWidthFactor,
     double? eyeLineVerticalPos,
     bool? focusDimming,
+    bool? cinemaEffects,
     int? countdownSeconds,
     bool? djiClapperSync,
     bool? maxBrightnessOnPrompt,
@@ -187,20 +247,32 @@ class PrompterSettings {
       mirrorMode: mirrorMode ?? this.mirrorMode,
       lensEdgePosition: lensEdgePosition ?? this.lensEdgePosition,
       djiDistancePreset: djiDistancePreset ?? this.djiDistancePreset,
+      fontChoice: fontChoice ?? this.fontChoice,
+      splitScreenCameraMode:
+          splitScreenCameraMode ?? this.splitScreenCameraMode,
+      splitAxis: splitAxis ?? this.splitAxis,
+      cameraOnFirstHalf: cameraOnFirstHalf ?? this.cameraOnFirstHalf,
+      splitRatio: splitRatio ?? this.splitRatio,
+      pureBlackBehindCamera:
+          pureBlackBehindCamera ?? this.pureBlackBehindCamera,
       scrollSpeed: scrollSpeed ?? this.scrollSpeed,
-      targetDurationSeconds: targetDurationSeconds ?? this.targetDurationSeconds,
+      targetDurationSeconds:
+          targetDurationSeconds ?? this.targetDurationSeconds,
       fontSize: fontSize ?? this.fontSize,
       fontWeightValue: fontWeightValue ?? this.fontWeightValue,
       lineHeight: lineHeight ?? this.lineHeight,
       eyeZoneWidthFactor: eyeZoneWidthFactor ?? this.eyeZoneWidthFactor,
       eyeLineVerticalPos: eyeLineVerticalPos ?? this.eyeLineVerticalPos,
       focusDimming: focusDimming ?? this.focusDimming,
+      cinemaEffects: cinemaEffects ?? this.cinemaEffects,
       countdownSeconds: countdownSeconds ?? this.countdownSeconds,
       djiClapperSync: djiClapperSync ?? this.djiClapperSync,
-      maxBrightnessOnPrompt: maxBrightnessOnPrompt ?? this.maxBrightnessOnPrompt,
+      maxBrightnessOnPrompt:
+          maxBrightnessOnPrompt ?? this.maxBrightnessOnPrompt,
       voiceScrollEnabled: voiceScrollEnabled ?? this.voiceScrollEnabled,
       voiceThreshold: voiceThreshold ?? this.voiceThreshold,
-      bluetoothVolumeRemote: bluetoothVolumeRemote ?? this.bluetoothVolumeRemote,
+      bluetoothVolumeRemote:
+          bluetoothVolumeRemote ?? this.bluetoothVolumeRemote,
       colorTheme: colorTheme ?? this.colorTheme,
       textAlign: textAlign ?? this.textAlign,
       showHudOverlay: showHudOverlay ?? this.showHudOverlay,
@@ -213,6 +285,12 @@ class PrompterSettings {
         'mirrorMode': mirrorMode.name,
         'lensEdgePosition': lensEdgePosition.name,
         'djiDistancePreset': djiDistancePreset.name,
+        'fontChoice': fontChoice.name,
+        'splitScreenCameraMode': splitScreenCameraMode,
+        'splitAxis': splitAxis.name,
+        'cameraOnFirstHalf': cameraOnFirstHalf,
+        'splitRatio': splitRatio,
+        'pureBlackBehindCamera': pureBlackBehindCamera,
         'scrollSpeed': scrollSpeed,
         'targetDurationSeconds': targetDurationSeconds,
         'fontSize': fontSize,
@@ -221,6 +299,7 @@ class PrompterSettings {
         'eyeZoneWidthFactor': eyeZoneWidthFactor,
         'eyeLineVerticalPos': eyeLineVerticalPos,
         'focusDimming': focusDimming,
+        'cinemaEffects': cinemaEffects,
         'countdownSeconds': countdownSeconds,
         'djiClapperSync': djiClapperSync,
         'maxBrightnessOnPrompt': maxBrightnessOnPrompt,
@@ -243,26 +322,44 @@ class PrompterSettings {
     }
 
     return PrompterSettings(
-      rigMode: parseEnum(RigMountMode.values, json['rigMode'] as String?, RigMountMode.beamSplitter),
-      mirrorMode: parseEnum(MirrorMode.values, json['mirrorMode'] as String?, MirrorMode.horizontal),
-      lensEdgePosition: parseEnum(LensEdgePosition.values, json['lensEdgePosition'] as String?, LensEdgePosition.center),
-      djiDistancePreset: parseEnum(DjiDistancePreset.values, json['djiDistancePreset'] as String?, DjiDistancePreset.medium13m),
+      rigMode: parseEnum(
+          RigMountMode.values, json['rigMode'] as String?, RigMountMode.directMount),
+      mirrorMode: parseEnum(
+          MirrorMode.values, json['mirrorMode'] as String?, MirrorMode.none),
+      lensEdgePosition: parseEnum(LensEdgePosition.values,
+          json['lensEdgePosition'] as String?, LensEdgePosition.center),
+      djiDistancePreset: parseEnum(DjiDistancePreset.values,
+          json['djiDistancePreset'] as String?, DjiDistancePreset.medium13m),
+      fontChoice: parseEnum(PrompterFontChoice.values,
+          json['fontChoice'] as String?, PrompterFontChoice.ibmPlex),
+      splitScreenCameraMode: json['splitScreenCameraMode'] as bool? ?? false,
+      splitAxis: parseEnum(SplitAxisMode.values, json['splitAxis'] as String?,
+          SplitAxisMode.sideBySide),
+      cameraOnFirstHalf: json['cameraOnFirstHalf'] as bool? ?? true,
+      splitRatio: (json['splitRatio'] as num?)?.toDouble() ?? 0.50,
+      pureBlackBehindCamera: json['pureBlackBehindCamera'] as bool? ?? true,
       scrollSpeed: (json['scrollSpeed'] as num?)?.toDouble() ?? 68.0,
-      targetDurationSeconds: (json['targetDurationSeconds'] as num?)?.toInt() ?? 0,
-      fontSize: (json['fontSize'] as num?)?.toDouble() ?? 52.0,
+      targetDurationSeconds:
+          (json['targetDurationSeconds'] as num?)?.toInt() ?? 0,
+      fontSize: (json['fontSize'] as num?)?.toDouble() ?? 48.0,
       fontWeightValue: (json['fontWeightValue'] as num?)?.toDouble() ?? 700.0,
-      lineHeight: (json['lineHeight'] as num?)?.toDouble() ?? 1.58,
-      eyeZoneWidthFactor: (json['eyeZoneWidthFactor'] as num?)?.toDouble() ?? 0.66,
-      eyeLineVerticalPos: (json['eyeLineVerticalPos'] as num?)?.toDouble() ?? 0.36,
+      lineHeight: (json['lineHeight'] as num?)?.toDouble() ?? 1.62,
+      eyeZoneWidthFactor:
+          (json['eyeZoneWidthFactor'] as num?)?.toDouble() ?? 0.72,
+      eyeLineVerticalPos:
+          (json['eyeLineVerticalPos'] as num?)?.toDouble() ?? 0.38,
       focusDimming: json['focusDimming'] as bool? ?? true,
+      cinemaEffects: json['cinemaEffects'] as bool? ?? true,
       countdownSeconds: (json['countdownSeconds'] as num?)?.toInt() ?? 3,
       djiClapperSync: json['djiClapperSync'] as bool? ?? true,
       maxBrightnessOnPrompt: json['maxBrightnessOnPrompt'] as bool? ?? true,
       voiceScrollEnabled: json['voiceScrollEnabled'] as bool? ?? false,
       voiceThreshold: (json['voiceThreshold'] as num?)?.toDouble() ?? 0.15,
       bluetoothVolumeRemote: json['bluetoothVolumeRemote'] as bool? ?? true,
-      colorTheme: parseEnum(PrompterColorTheme.values, json['colorTheme'] as String?, PrompterColorTheme.oledStudio),
-      textAlign: parseEnum(TextAlign.values, json['textAlign'] as String?, TextAlign.center),
+      colorTheme: parseEnum(PrompterColorTheme.values,
+          json['colorTheme'] as String?, PrompterColorTheme.oledStudio),
+      textAlign: parseEnum(
+          TextAlign.values, json['textAlign'] as String?, TextAlign.center),
       showHudOverlay: json['showHudOverlay'] as bool? ?? true,
       loopScript: json['loopScript'] as bool? ?? false,
     );
@@ -271,7 +368,7 @@ class PrompterSettings {
 
 class ScriptSectionMarker {
   final String label;
-  final double progressRatio; // 0.0 .. 1.0
+  final double progressRatio;
   final int lineIndex;
 
   const ScriptSectionMarker({
@@ -307,12 +404,12 @@ class ScriptDocument {
   });
 
   static const List<String> defaultCategories = [
-    'الكل',
-    'ريلز إعلاني',
+    'جميع النصوص',
+    'مقاطع قصيرة',
     'محتوى تعليمي',
-    'بيع مباشر',
-    'يوتيوب / طويل',
-    'معايرة DJI',
+    'إعلان تسويقي',
+    'فيديو طويل',
+    'معايرة الكاميرا',
   ];
 
   int get wordCount {
@@ -327,7 +424,7 @@ class ScriptDocument {
   int estimatedDurationSeconds({int wpm = 130}) {
     final words = wordCount;
     if (words == 0) return 0;
-    final pauses = RegExp(r'\[(وقفة|PAUSE)[^\]]*\]', caseSensitive: false)
+    final pauses = RegExp(r'\[(وقفة|pause)[^\]]*\]', caseSensitive: false)
         .allMatches(content)
         .length;
     return ((words / wpm) * 60).round() + (pauses * 2);
@@ -345,10 +442,11 @@ class ScriptDocument {
       if (match != null) {
         final rawTag = (match.group(1) ?? match.group(2) ?? '').trim();
         if (rawTag.isEmpty) continue;
-        // Skip minor inline pauses from main jump bar unless it's a section cue
         final lower = rawTag.toLowerCase();
         if (lower.startsWith('وقفة') || lower == 'pause') continue;
-        final ratio = lines.length <= 1 ? 0.0 : (i / (lines.length - 1)).clamp(0.0, 1.0);
+        final ratio = lines.length <= 1
+            ? 0.0
+            : (i / (lines.length - 1)).clamp(0.0, 1.0);
         markers.add(ScriptSectionMarker(
           label: rawTag,
           progressRatio: ratio,
@@ -391,13 +489,15 @@ class ScriptDocument {
 
   factory ScriptDocument.fromJson(Map<String, dynamic> json) {
     return ScriptDocument(
-      id: json['id'] as String? ?? DateTime.now().millisecondsSinceEpoch.toString(),
-      title: json['title'] as String? ?? 'سكريبت بدون عنوان',
-      category: json['category'] as String? ?? 'ريلز إعلاني',
+      id: json['id'] as String? ??
+          DateTime.now().millisecondsSinceEpoch.toString(),
+      title: json['title'] as String? ?? 'نص جديد بدون عنوان',
+      category: json['category'] as String? ?? 'مقاطع قصيرة',
       content: json['content'] as String? ?? '',
       isFavorite: json['isFavorite'] as bool? ?? false,
       targetSeconds: (json['targetSeconds'] as num?)?.toInt() ?? 55,
-      updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? DateTime.now(),
+      updatedAt:
+          DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? DateTime.now(),
     );
   }
 

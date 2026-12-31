@@ -6,8 +6,11 @@ import '../state/prompter_controller.dart';
 
 class WifiDirectorServer {
   final PrompterController controller;
-  final Future<void> Function({required bool open, bool autoStart})
-      onRemoteStageToggle;
+  final Future<void> Function({
+    required bool open,
+    bool autoStart,
+    bool? splitScreenMode,
+  }) onRemoteStageToggle;
 
   HttpServer? _server;
   final Set<WebSocket> _clients = {};
@@ -49,7 +52,6 @@ class WifiDirectorServer {
   Future<void> _handleHttpRequest(HttpRequest request) async {
     final path = request.uri.path;
 
-    // دعم CORS للشبكة المحلية
     request.response.headers.set('Access-Control-Allow-Origin', '*');
     request.response.headers
         .set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -68,7 +70,6 @@ class WifiDirectorServer {
         _clients.add(ws);
         _updateClientCount();
 
-        // إرسال الحالة الفورية عند الاتصال
         ws.add(jsonEncode({
           'type': 'state',
           'data': controller.buildRemoteStateSnapshot(),
@@ -121,7 +122,6 @@ class WifiDirectorServer {
       return;
     }
 
-    // الصفحة الرئيسية لريموت الموبايل اللاسلكي (تعمل 100% أوفلاين بدون إنترنت)
     request.response.headers.contentType =
         ContentType('text', 'html', charset: 'utf-8');
     request.response.write(_buildMobileDirectorHtml());
@@ -154,8 +154,21 @@ class WifiDirectorServer {
       case 'openStage':
         await onRemoteStageToggle(open: true, autoStart: false);
         break;
+      case 'openSplitStage':
+        await onRemoteStageToggle(
+          open: true,
+          autoStart: false,
+          splitScreenMode: true,
+        );
+        break;
       case 'closeStage':
         await onRemoteStageToggle(open: false, autoStart: false);
+        break;
+      case 'toggleSplit':
+        await controller.toggleSplitScreenCameraMode();
+        break;
+      case 'swapHalves':
+        await controller.swapSplitHalves();
         break;
       case 'setSpeed':
         final speed = (cmd['value'] as num?)?.toDouble();
@@ -265,51 +278,53 @@ class WifiDirectorServer {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>ريموت استوديو @a3eyn — DJI 4P</title>
+<title>وحدة التحكم اللاسلكية — ملقن الاستوديو الاحترافي</title>
 <style>
   :root {
     --navy: #14243D;
-    --bg: #08101D;
-    --card: #182C4A;
+    --bg: #08101E;
+    --card: #182C49;
     --orange: #FF741F;
     --gold: #D4AF37;
     --silver: #C5C6C1;
-    --burgundy: #7F1D1D;
     --emerald: #10B981;
-    --border: #2A456E;
+    --border: #29446B;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
-    margin: 0; padding: 0;
+    margin: 0; padding: 0 0 36px;
     font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
     background: var(--bg); color: #fff;
-    padding-bottom: 32px;
   }
   header {
     background: var(--navy);
     border-bottom: 1px solid var(--border);
-    padding: 12px 16px;
+    padding: 14px 16px;
     display: flex; align-items: center; justify-content: space-between;
     position: sticky; top: 0; z-index: 20;
   }
-  .brand { font-weight: 800; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .brand { font-weight: 800; font-size: 15.5px; }
   .badge {
-    font-size: 11px; padding: 3px 8px; border-radius: 99px;
+    font-size: 11.5px; padding: 4px 10px; border-radius: 99px;
     background: rgba(16,185,129,0.18); border: 1px solid var(--emerald); color: #6EE7B7;
+    display: inline-flex; align-items: center; justify-content: center; font-weight: 700;
   }
   .badge.offline { background: rgba(239,68,68,0.2); border-color: #EF4444; color: #FCA5A5; }
   .tabs {
     display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
-    padding: 12px 14px 4px;
+    padding: 12px 14px 4px; max-width: 540px; margin: 0 auto;
   }
+  button {
+    display: inline-flex; align-items: center; justify-content: center;
+    text-align: center; font-family: inherit; cursor: pointer;
+    transition: transform 0.1s ease, background 0.15s ease;
+  }
+  button:active { transform: scale(0.97); }
   .tab-btn {
-    padding: 10px; border-radius: 12px; border: 1px solid var(--border);
+    height: 44px; border-radius: 13px; border: 1px solid var(--border);
     background: var(--navy); color: var(--silver); font-weight: 700; font-size: 13.5px;
-    cursor: pointer;
   }
-  .tab-btn.active {
-    background: var(--orange); border-color: var(--orange); color: #fff;
-  }
+  .tab-btn.active { background: var(--orange); border-color: var(--orange); color: #fff; }
   .container { padding: 10px 14px; max-width: 540px; margin: 0 auto; }
   .card {
     background: var(--navy); border: 1px solid var(--border);
@@ -317,127 +332,131 @@ class WifiDirectorServer {
   }
   .live-monitor {
     background: #000; border: 1.5px solid var(--gold);
-    border-radius: 14px; padding: 14px; text-align: center; margin-bottom: 12px;
+    border-radius: 16px; padding: 14px; text-align: center; margin-bottom: 12px;
   }
-  .live-label { font-size: 11px; color: var(--gold); font-weight: 700; margin-bottom: 6px; }
+  .live-label { font-size: 11.5px; color: var(--gold); font-weight: 700; margin-bottom: 6px; }
   .live-line {
-    font-size: 17px; font-weight: 800; line-height: 1.5; min-height: 50px;
+    font-size: 16.5px; font-weight: 700; line-height: 1.55; min-height: 52px;
     display: flex; align-items: center; justify-content: center;
   }
   .hero-play {
-    width: 100%; padding: 20px; border-radius: 18px; border: none;
-    background: var(--orange); color: #fff; font-size: 20px; font-weight: 900;
-    cursor: pointer; box-shadow: 0 8px 24px rgba(255,116,31,0.35);
-    margin-bottom: 10px; transition: transform 0.08s;
+    width: 100%; height: 58px; border-radius: 16px; border: none;
+    background: linear-gradient(180deg, #FF8235, #E05808); color: #fff;
+    font-size: 18px; font-weight: 800;
+    box-shadow: 0 8px 22px rgba(255,116,31,0.32);
+    margin-bottom: 10px;
   }
-  .hero-play:active { transform: scale(0.98); }
-  .hero-play.playing { background: #B91C1C; box-shadow: 0 8px 24px rgba(185,28,28,0.35); }
+  .hero-play.playing {
+    background: linear-gradient(180deg, #DC2626, #991B1B);
+    box-shadow: 0 8px 22px rgba(220,38,38,0.32);
+  }
   .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
   .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px; }
   button.ctrl {
+    height: 46px; padding: 0 10px;
     background: var(--card); color: #fff; border: 1px solid var(--border);
-    border-radius: 12px; padding: 12px 8px; font-size: 13px; font-weight: 700;
-    cursor: pointer;
+    border-radius: 13px; font-size: 13px; font-weight: 700;
   }
-  button.ctrl:active { background: var(--orange); }
-  button.ctrl.active-state { border-color: var(--gold); background: rgba(212,175,55,0.18); color: var(--gold); }
-  .slider-row { margin: 10px 0; }
+  button.ctrl.active-state {
+    border-color: var(--gold); background: rgba(212,175,55,0.20); color: #FFE082;
+  }
   .slider-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
   .val { color: var(--gold); }
   input[type=range] { width: 100%; accent-color: var(--orange); height: 28px; }
   .markers { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
   .marker-chip {
-    white-space: nowrap; background: #0B1526; border: 1px solid var(--gold);
-    color: var(--gold); border-radius: 99px; padding: 6px 12px; font-size: 12px; font-weight: 700;
+    height: 34px; white-space: nowrap; background: #0B1526; border: 1px solid var(--gold);
+    color: var(--gold); border-radius: 10px; padding: 0 12px; font-size: 12px; font-weight: 700;
   }
   textarea, input[type=text], select {
     width: 100%; background: #08101D; color: #fff; border: 1px solid var(--border);
     border-radius: 12px; padding: 12px; font-size: 15px; font-family: inherit;
   }
-  textarea { min-height: 250px; line-height: 1.65; resize: vertical; }
+  textarea { min-height: 240px; line-height: 1.7; resize: vertical; }
   .hidden { display: none; }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand">🎬 ريموت @a3eyn × DJI 4P</div>
+  <div class="brand">ملقن الاستوديو الاحترافي</div>
   <div id="connBadge" class="badge">متصل بالتابلت</div>
 </header>
 
 <div class="tabs">
-  <button id="tabDeckBtn" class="tab-btn active" onclick="switchTab('deck')">🎛️ تحكم التصوير</button>
-  <button id="tabEditBtn" class="tab-btn" onclick="switchTab('edit')">✍️ تعديل النص عن بُعد</button>
+  <button id="tabDeckBtn" class="tab-btn active" onclick="switchTab('deck')">لوحة التحكم بالتصوير</button>
+  <button id="tabEditBtn" class="tab-btn" onclick="switchTab('edit')">تحرير النص عن بُعد</button>
 </div>
 
 <div id="deckPane" class="container">
   <div class="live-monitor">
-    <div class="live-label">السطر الحالي أمام عدسة DJI • <span id="progressTxt">0%</span></div>
-    <div id="liveLine" class="live-line">جاهز للتلقين...</div>
+    <div class="live-label">السطر الحالي أمام العدسة • الإنجاز <span id="progressTxt">0%</span></div>
+    <div id="liveLine" class="live-line">جاهز لبدء الإلقاء...</div>
     <input type="range" id="scrubSlider" min="0" max="100" value="0" oninput="onScrub(this.value)">
   </div>
 
-  <button id="playBtn" class="hero-play" onclick="sendCmd({action:'togglePlay'})">▶️ تشغيل التلقين</button>
+  <button id="playBtn" class="hero-play" onclick="sendCmd({action:'togglePlay'})">بدء التصوير الآن</button>
 
   <div class="grid-3">
-    <button class="ctrl" onclick="sendCmd({action:'startCountdown'})">⏱️ عد + كلاكيت</button>
-    <button class="ctrl" onclick="sendCmd({action:'restart'})">⏮️ للبداية</button>
-    <button id="stageBtn" class="ctrl" onclick="toggleStage()">📺 فتح الشاشة</button>
+    <button class="ctrl" onclick="sendCmd({action:'startCountdown'})">عد تنازلي وكلاكيت</button>
+    <button class="ctrl" onclick="sendCmd({action:'restart'})">إعادة من البداية</button>
+    <button id="stageBtn" class="ctrl" onclick="toggleStage()">فتح الشاشة</button>
+  </div>
+
+  <div class="card">
+    <div style="font-size:12.5px;font-weight:700;margin-bottom:8px;color:var(--gold);">وضع تقسيم الشاشة لنصفين مع الكاميرا:</div>
+    <div class="grid-2" style="margin-bottom:0;">
+      <button id="splitBtn" class="ctrl" onclick="sendCmd({action:'toggleSplit'})">تقسيم الشاشة للكاميرا</button>
+      <button class="ctrl" onclick="sendCmd({action:'swapHalves'})">تبديل موضعي النصفين</button>
+    </div>
   </div>
 
   <div class="grid-2">
-    <button class="ctrl" onclick="sendCmd({action:'nudge', delta:-160})">⬆️ ارفع النص قليلاً</button>
-    <button class="ctrl" onclick="sendCmd({action:'nudge', delta:160})">⬇️ أنزل النص قليلاً</button>
+    <button class="ctrl" onclick="sendCmd({action:'nudge', delta:-160})">رفع النص قليلاً</button>
+    <button class="ctrl" onclick="sendCmd({action:'nudge', delta:160})">إنزال النص قليلاً</button>
   </div>
 
   <div id="markersCard" class="card">
-    <div style="font-size:12px;color:var(--silver);margin-bottom:8px;font-weight:700;">قفز فوري للأقسام:</div>
+    <div style="font-size:12px;color:var(--silver);margin-bottom:8px;font-weight:700;">الانتقال الفوري للأقسام:</div>
     <div id="markersBox" class="markers"></div>
   </div>
 
   <div class="card">
-    <div class="slider-row">
-      <div class="slider-head">
-        <span>سرعة القراءة</span>
-        <span id="speedVal" class="val">68 (140 ك/د)</span>
-      </div>
-      <input type="range" id="speedSlider" min="15" max="240" value="68" oninput="onSpeedSlide(this.value)">
-      <div class="grid-2" style="margin-top:6px;">
-        <button class="ctrl" onclick="sendCmd({action:'adjustSpeed', delta:-8})">🐢 أبطأ (-8)</button>
-        <button class="ctrl" onclick="sendCmd({action:'adjustSpeed', delta:8})">⚡ أسرع (+8)</button>
-      </div>
+    <div class="slider-head">
+      <span>سرعة القراءة</span>
+      <span id="speedVal" class="val">140 كلمة في الدقيقة</span>
     </div>
-
-    <div class="grid-2" style="margin-top:8px;">
-      <button class="ctrl" onclick="sendCmd({action:'adjustFont', delta:-4})">تصغير الخط A-</button>
-      <button class="ctrl" onclick="sendCmd({action:'adjustFont', delta:4})">تكبير الخط A+</button>
+    <input type="range" id="speedSlider" min="15" max="240" value="68" oninput="onSpeedSlide(this.value)">
+    <div class="grid-2" style="margin-top:6px;">
+      <button class="ctrl" onclick="sendCmd({action:'adjustSpeed', delta:-8})">تبطيء السرعة</button>
+      <button class="ctrl" onclick="sendCmd({action:'adjustSpeed', delta:8})">زيادة السرعة</button>
+    </div>
+    <div class="grid-2" style="margin-bottom:0;">
+      <button class="ctrl" onclick="sendCmd({action:'adjustFont', delta:-4})">تصغير حجم الخط</button>
+      <button class="ctrl" onclick="sendCmd({action:'adjustFont', delta:4})">تكبير حجم الخط</button>
     </div>
   </div>
 
   <div class="card">
-    <div style="font-size:12.5px;font-weight:800;margin-bottom:8px;">معايرة كاميرا DJI والتحكم الذكي:</div>
-    <div class="grid-2">
-      <button id="beamBtn" class="ctrl" onclick="sendCmd({action:'setRigMode', mode:'beamSplitter'})">🪞 زجاج عاكس</button>
-      <button id="directBtn" class="ctrl" onclick="sendCmd({action:'setRigMode', mode:'directMount'})">📱 تثبيت مباشر</button>
-    </div>
-    <div class="grid-3">
-      <button id="mirrorBtn" class="ctrl" onclick="sendCmd({action:'cycleMirror'})">🔄 اتجاه المرآة</button>
-      <button id="voiceBtn" class="ctrl" onclick="sendCmd({action:'toggleVoice'})">🎙️ تمرير صوتي</button>
-      <button id="clapBtn" class="ctrl" onclick="sendCmd({action:'toggleClapper'})">🎬 كلاكيت DJI</button>
+    <div style="font-size:12.5px;font-weight:700;margin-bottom:8px;">إعدادات العدسة والصوت:</div>
+    <div class="grid-3" style="margin-bottom:0;">
+      <button id="mirrorBtn" class="ctrl" onclick="sendCmd({action:'cycleMirror'})">اتجاه المرآة</button>
+      <button id="voiceBtn" class="ctrl" onclick="sendCmd({action:'toggleVoice'})">التتبع الصوتي</button>
+      <button id="clapBtn" class="ctrl" onclick="sendCmd({action:'toggleClapper'})">إشارة الكلاكيت</button>
     </div>
   </div>
 </div>
 
 <div id="editPane" class="container hidden">
   <div class="card">
-    <label style="font-size:12.5px;font-weight:700;display:block;margin-bottom:6px;">تبديل السكريبت المحفوظ:</label>
+    <label style="font-size:12.5px;font-weight:700;display:block;margin-bottom:6px;">اختيار النص المحفوظ:</label>
     <select id="scriptsSelect" onchange="sendCmd({action:'selectScript', id:this.value})"></select>
   </div>
   <div class="card">
-    <label style="font-size:12.5px;font-weight:700;display:block;margin-bottom:6px;">عنوان السكريبت:</label>
+    <label style="font-size:12.5px;font-weight:700;display:block;margin-bottom:6px;">عنوان النص:</label>
     <input type="text" id="editTitle" style="margin-bottom:10px;">
-    <label style="font-size:12.5px;font-weight:700;display:block;margin-bottom:6px;">نص السكريبت (يتحدث فوراً على التابلت):</label>
+    <label style="font-size:12.5px;font-weight:700;display:block;margin-bottom:6px;">محتوى النص:</label>
     <textarea id="editContent"></textarea>
-    <button class="hero-play" style="margin-top:12px;font-size:16px;padding:15px;" onclick="pushScriptUpdate()">💾 حفظ وتحديث التابلت فوراً</button>
+    <button class="hero-play" style="margin-top:12px;font-size:16px;height:50px;" onclick="pushScriptUpdate()">حفظ وتحديث التابلت فوراً</button>
   </div>
 </div>
 
@@ -478,14 +497,14 @@ class WifiDirectorServer {
     };
     ws.onclose = () => {
       const b = document.getElementById('connBadge');
-      b.textContent = 'إعادة الاتصال...';
+      b.textContent = 'جاري إعادة الاتصال...';
       b.classList.add('offline');
       setTimeout(connectWs, 1500);
     };
   }
 
   async function sendCmd(payload) {
-    if (navigator.vibrate) navigator.vibrate(18);
+    if (navigator.vibrate) navigator.vibrate(16);
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload));
       return;
@@ -502,7 +521,6 @@ class WifiDirectorServer {
   }
 
   function onSpeedSlide(val) {
-    document.getElementById('speedVal').textContent = val;
     sendCmd({action: 'setSpeed', value: Number(val)});
   }
 
@@ -530,29 +548,29 @@ class WifiDirectorServer {
     latestState = s;
     const playBtn = document.getElementById('playBtn');
     if (s.isCountingDown) {
-      playBtn.textContent = '⏳ عد تنازلي... ' + s.countdownRemaining;
+      playBtn.textContent = 'عد تنازلي... ' + s.countdownRemaining;
       playBtn.classList.add('playing');
     } else if (s.isPlaying) {
-      playBtn.textContent = '⏸️ إيقاف مؤقت';
+      playBtn.textContent = 'إيقاف مؤقت';
       playBtn.classList.add('playing');
     } else {
-      playBtn.textContent = '▶️ تشغيل التلقين';
+      playBtn.textContent = 'بدء التصوير الآن';
       playBtn.classList.remove('playing');
     }
 
     const pct = Math.round((s.scrollProgress || 0) * 100);
     document.getElementById('progressTxt').textContent = pct + '%';
     document.getElementById('scrubSlider').value = pct;
-    document.getElementById('liveLine').textContent = s.currentLine || 'جاهز للتلقين...';
-    document.getElementById('speedVal').textContent = s.speed + ' (' + s.wpm + ' ك/د)';
+    document.getElementById('liveLine').textContent = s.currentLine || 'جاهز لبدء الإلقاء...';
+    document.getElementById('speedVal').textContent = s.wpm + ' كلمة في الدقيقة';
     document.getElementById('speedSlider').value = s.speed;
 
     const stageBtn = document.getElementById('stageBtn');
-    stageBtn.textContent = s.isStageOpen ? '🏠 رجوع للمحرر' : '📺 فتح الشاشة';
+    stageBtn.textContent = s.isStageOpen ? 'العودة للاستوديو' : 'فتح الشاشة';
     stageBtn.classList.toggle('active-state', !!s.isStageOpen);
 
-    document.getElementById('beamBtn').classList.toggle('active-state', s.rigMode === 'beamSplitter');
-    document.getElementById('directBtn').classList.toggle('active-state', s.rigMode === 'directMount');
+    document.getElementById('splitBtn').classList.toggle('active-state', !!s.splitScreen);
+    document.getElementById('mirrorBtn').classList.toggle('active-state', s.mirrorMode && s.mirrorMode !== 'none');
     document.getElementById('voiceBtn').classList.toggle('active-state', !!s.voiceScroll);
     document.getElementById('clapBtn').classList.toggle('active-state', !!s.clapperSync);
 

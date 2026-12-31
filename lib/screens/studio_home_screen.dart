@@ -1,10 +1,11 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/prompter_models.dart';
 import '../state/prompter_controller.dart';
 import '../theme/a3eyn_theme.dart';
 import '../widgets/qr_code_box.dart';
 import '../widgets/script_rich_renderer.dart';
+import '../widgets/studio_ui.dart';
 import 'prompter_stage_screen.dart';
 
 class StudioHomeScreen extends StatefulWidget {
@@ -26,7 +27,7 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
   late TextEditingController _contentTextCtrl;
   String _syncedScriptId = '';
   bool _previewRichMode = false;
-  int _compactTabIndex = 1; // للشاشات الضيقة: 0 المكتبة، 1 المحرر، 2 معايرة DJI والريموت
+  int _compactTabIndex = 1;
 
   PrompterController get ctrl => widget.controller;
 
@@ -52,7 +53,6 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
       _titleTextCtrl.text = doc.title;
       _contentTextCtrl.text = doc.content;
     } else {
-      // إذا تم تعديل النص لاسلكياً من الموبايل عبر Wi-Fi QR، نحدّث المحرر فوراً
       if (_contentTextCtrl.text != doc.content) {
         final prevSelection = _contentTextCtrl.selection;
         _contentTextCtrl.text = doc.content;
@@ -102,55 +102,54 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
     ctrl.updateActiveScript(content: newText);
   }
 
-  Future<void> _launchPrompter({bool autoStart = false}) async {
-    await ctrl.enterPrompterStage(autoStart: autoStart);
+  Future<void> _launchPrompter({
+    bool autoStart = false,
+    bool? splitScreenMode,
+  }) async {
+    await ctrl.enterPrompterStage(
+      autoStart: autoStart,
+      splitScreenMode: splitScreenMode,
+    );
     if (!mounted) return;
     await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PrompterStageScreen(controller: ctrl),
+      PageRouteBuilder(
+        transitionDuration: const Duration(milliseconds: 320),
+        reverseTransitionDuration: const Duration(milliseconds: 240),
+        pageBuilder: (_, animation, _) =>
+            PrompterStageScreen(controller: ctrl),
+        transitionsBuilder: (_, animation, _, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.97, end: 1.0).animate(curved),
+              child: child,
+            ),
+          );
+        },
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    // إذا طلب الريموت اللاسلكي فتح شاشة التلقين وهي غير مفتوحة بعد
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        final isWideTablet = width >= 1060;
-        final isMediumTablet = width >= 720 && width < 1060;
+        final isWideTablet = width >= 1080;
+        final isMediumTablet = width >= 740 && width < 1080;
 
         return Scaffold(
-          appBar: _buildTopStudioBar(context, isCompact: width < 720),
-          bottomNavigationBar: width < 720
-              ? NavigationBar(
-                  backgroundColor: A3eynColors.primaryNavy,
-                  indicatorColor: A3eynColors.accentOrange.withValues(alpha: 0.25),
-                  selectedIndex: _compactTabIndex,
-                  onDestinationSelected: (idx) =>
-                      setState(() => _compactTabIndex = idx),
-                  destinations: const [
-                    NavigationDestination(
-                      icon: Icon(Icons.folder_copy_outlined),
-                      selectedIcon:
-                          Icon(Icons.folder_copy_rounded, color: A3eynColors.accentOrange),
-                      label: 'السكريبتات',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.edit_note_rounded),
-                      selectedIcon:
-                          Icon(Icons.edit_note_rounded, color: A3eynColors.accentOrange),
-                      label: 'المحرر الذكي',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(Icons.tune_rounded),
-                      selectedIcon:
-                          Icon(Icons.tune_rounded, color: A3eynColors.accentOrange),
-                      label: 'معايرة DJI والريموت',
-                    ),
-                  ],
-                )
+          appBar: _buildTopStudioBar(
+            context,
+            isCompact: width < 740,
+            showDrawerMenu: isMediumTablet,
+          ),
+          bottomNavigationBar: width < 740
+              ? _buildCompactBottomBar()
               : null,
           drawer: isMediumTablet
               ? Drawer(
@@ -164,13 +163,14 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(width: 310, child: _buildLibraryPane()),
+                      SizedBox(width: 315, child: _buildLibraryPane()),
                       const VerticalDivider(
                           width: 1, color: A3eynColors.borderSubtle),
                       Expanded(flex: 6, child: _buildEditorPane()),
                       const VerticalDivider(
                           width: 1, color: A3eynColors.borderSubtle),
-                      SizedBox(width: 370, child: _buildCalibrationAndRemotePane()),
+                      SizedBox(
+                          width: 375, child: _buildCalibrationAndRemotePane()),
                     ],
                   )
                 : isMediumTablet
@@ -181,8 +181,9 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                           const VerticalDivider(
                               width: 1, color: A3eynColors.borderSubtle),
                           SizedBox(
-                              width: 345,
-                              child: _buildCalibrationAndRemotePane()),
+                            width: 350,
+                            child: _buildCalibrationAndRemotePane(),
+                          ),
                         ],
                       )
                     : IndexedStack(
@@ -199,26 +200,77 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
     );
   }
 
-  PreferredSizeWidget _buildTopStudioBar(BuildContext context,
-      {required bool isCompact}) {
+  Widget _buildCompactBottomBar() {
+    final items = [
+      (Icons.library_books_rounded, 'مكتبة النصوص'),
+      (Icons.edit_note_rounded, 'محرر النصوص'),
+      (Icons.tune_rounded, 'إعدادات الكاميرا'),
+    ];
+
+    return Container(
+      height: 66,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: const BoxDecoration(
+        color: A3eynColors.primaryNavy,
+        border: Border(top: BorderSide(color: A3eynColors.borderSubtle)),
+      ),
+      child: Row(
+        children: [
+          for (int i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(
+              child: StudioButton(
+                label: items[i].$2,
+                icon: items[i].$1,
+                height: 46,
+                fontSize: 12.5,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                variant: _compactTabIndex == i
+                    ? StudioButtonVariant.primary
+                    : StudioButtonVariant.secondary,
+                onPressed: () => setState(() => _compactTabIndex = i),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  PreferredSizeWidget _buildTopStudioBar(
+    BuildContext context, {
+    required bool isCompact,
+    required bool showDrawerMenu,
+  }) {
     final settings = ctrl.settings;
     return AppBar(
-      toolbarHeight: 66,
-      titleSpacing: 16,
+      toolbarHeight: 70,
+      automaticallyImplyLeading: showDrawerMenu,
+      titleSpacing: showDrawerMenu ? 4 : 16,
       title: Row(
         children: [
           Container(
-            width: 40,
-            height: 40,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
-              color: A3eynColors.deepStudioBg,
-              borderRadius: BorderRadius.circular(11),
+              gradient: const LinearGradient(
+                colors: [A3eynColors.cardNavy, A3eynColors.deepStudioBg],
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
+              ),
+              borderRadius: BorderRadius.circular(13),
               border: Border.all(color: A3eynColors.gold, width: 1.5),
+              boxShadow: [
+                BoxShadow(
+                  color: A3eynColors.accentOrange.withValues(alpha: 0.20),
+                  blurRadius: 12,
+                ),
+              ],
             ),
             child: const Icon(
               Icons.subtitles_rounded,
               color: A3eynColors.accentOrange,
-              size: 23,
+              size: 24,
             ),
           ),
           const SizedBox(width: 12),
@@ -231,43 +283,58 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                   children: [
                     const Flexible(
                       child: Text(
-                        'ملقن استوديو @a3eyn الاحترافي',
+                        'ملقن الاستوديو الاحترافي',
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
+                          fontFamily: A3eynTheme.uiFont,
+                          fontSize: 17.5,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 2),
+                      height: 24,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
                       decoration: BoxDecoration(
                         color: A3eynColors.gold.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: A3eynColors.gold, width: 1),
                       ),
-                      child: const Text(
-                        'DJI 4P TABLET EDITION',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          color: A3eynColors.gold,
-                          letterSpacing: 0.6,
+                      child: const Center(
+                        child: Text(
+                          'إصدار التابلت والكاميرات',
+                          textHeightBehavior: TextHeightBehavior(
+                            applyHeightToFirstAscent: false,
+                            applyHeightToLastDescent: false,
+                          ),
+                          style: TextStyle(
+                            fontFamily: A3eynTheme.uiFont,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            height: 1.1,
+                            color: A3eynColors.gold,
+                          ),
                         ),
                       ),
                     ),
                   ],
                 ),
                 if (!isCompact)
-                  Text(
-                    settings.rigMode == RigMountMode.beamSplitter
-                        ? 'الوضع النشط: زجاج عاكس أمام عدسة DJI (عكس المرآة + خلفية OLED نقية)'
-                        : 'الوضع النشط: تثبيت التابلت مباشرة قرب عدسة DJI (بدون عكس + محاذاة الحافة)',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: A3eynColors.secondarySilver,
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(
+                      settings.splitScreenCameraMode
+                          ? 'الوضع الحالي: تقسيم الشاشة لنصفين لوضع الكاميرا أمام التابلت وبدء التصوير'
+                          : settings.rigMode == RigMountMode.beamSplitter
+                              ? 'الوضع الحالي: شاشة كاملة مع عكس النص للزجاج العاكس أمام الكاميرا'
+                              : 'الوضع الحالي: شاشة كاملة للقراءة المباشرة بمحاذاة عدسة الكاميرا',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: A3eynTheme.uiFont,
+                        fontSize: 11.5,
+                        color: A3eynColors.secondarySilver,
+                      ),
                     ),
                   ),
               ],
@@ -276,45 +343,57 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
         ],
       ),
       actions: [
-        if (!isCompact)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                side: BorderSide(
-                  color: ctrl.wifiServerRunning
-                      ? A3eynColors.emerald
-                      : A3eynColors.borderSubtle,
-                ),
-              ),
+        if (!isCompact) ...[
+          Center(
+            child: StudioButton(
+              label: ctrl.wifiServerRunning
+                  ? 'التحكم بالهاتف (${ctrl.connectedRemoteClients})'
+                  : 'التحكم بالهاتف',
+              icon: Icons.qr_code_2_rounded,
+              variant: ctrl.connectedRemoteClients > 0
+                  ? StudioButtonVariant.emerald
+                  : StudioButtonVariant.secondary,
+              height: 44,
+              fontSize: 13,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               onPressed: () => _showWirelessRemoteDialog(context),
-              icon: Icon(
-                Icons.qr_code_2_rounded,
-                color: ctrl.wifiServerRunning
-                    ? A3eynColors.emerald
-                    : A3eynColors.secondarySilver,
-              ),
-              label: Text(
-                ctrl.wifiServerRunning
-                    ? 'ريموت الموبايل (${ctrl.connectedRemoteClients})'
-                    : 'ريموت QR',
-              ),
             ),
           ),
-        const SizedBox(width: 10),
+          const SizedBox(width: 10),
+          Center(
+            child: StudioButton(
+              label: 'تقسيم الشاشة للكاميرا',
+              icon: Icons.vertical_split_rounded,
+              variant: StudioButtonVariant.gold,
+              height: 44,
+              fontSize: 13,
+              padding: const EdgeInsets.symmetric(horizontal: 15),
+              onPressed: () =>
+                  _launchPrompter(autoStart: false, splitScreenMode: true),
+            ),
+          ),
+          const SizedBox(width: 10),
+        ],
         Padding(
-          padding: const EdgeInsets.only(left: 16, top: 10, bottom: 10),
-          child: FilledButton.icon(
-            onPressed: () => _launchPrompter(autoStart: false),
-            icon: const Icon(Icons.play_circle_fill_rounded, size: 22),
-            label: Text(isCompact ? 'تلقين' : 'فتح شاشة التلقين'),
+          padding: const EdgeInsets.only(left: 16),
+          child: Center(
+            child: StudioButton(
+              label: isCompact ? 'بدء التلقين' : 'فتح شاشة التلقين',
+              icon: Icons.play_circle_fill_rounded,
+              variant: StudioButtonVariant.primary,
+              glowing: true,
+              height: 44,
+              fontSize: 13.5,
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              onPressed: () => _launchPrompter(autoStart: false),
+            ),
           ),
         ),
       ],
     );
   }
 
-  // ==================== اللوحة ١: مكتبة السكريبتات والقوالب ====================
+  // ==================== اللوحة الأولى: مكتبة النصوص والقوالب ====================
   Widget _buildLibraryPane() {
     final scripts = ctrl.filteredScripts;
 
@@ -327,18 +406,22 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
           Row(
             children: [
               Expanded(
-                child: FilledButton.icon(
+                child: StudioButton(
+                  label: 'إنشاء نص جديد',
+                  icon: Icons.add_rounded,
+                  height: 46,
+                  expand: true,
                   onPressed: () => ctrl.createNewScript(),
-                  icon: const Icon(Icons.add_rounded, size: 20),
-                  label: const Text('سكريبت جديد'),
                 ),
               ),
               const SizedBox(width: 8),
-              IconButton.outlined(
-                tooltip: 'إنشاء من قالب جاهز',
+              StudioIconButton(
+                icon: Icons.auto_awesome_rounded,
+                tooltip: 'اختيار من النماذج الجاهزة',
+                size: 46,
+                isActive: true,
+                activeColor: A3eynColors.gold,
                 onPressed: () => _showTemplatesSheet(context),
-                icon: const Icon(Icons.auto_awesome_rounded,
-                    color: A3eynColors.gold),
               ),
             ],
           ),
@@ -346,33 +429,27 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
           TextField(
             onChanged: ctrl.setSearchQuery,
             decoration: const InputDecoration(
-              hintText: 'ابحث في السكريبتات...',
-              prefixIcon:
-                  Icon(Icons.search_rounded, color: A3eynColors.secondarySilver),
+              hintText: 'ابحث في عناوين ومحتوى النصوص...',
+              prefixIcon: Icon(
+                Icons.search_rounded,
+                color: A3eynColors.secondarySilver,
+              ),
               isDense: true,
             ),
           ),
           const SizedBox(height: 10),
           SizedBox(
-            height: 36,
+            height: 38,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: ScriptDocument.defaultCategories.length,
               separatorBuilder: (_, _) => const SizedBox(width: 6),
               itemBuilder: (context, index) {
                 final cat = ScriptDocument.defaultCategories[index];
-                final selected = ctrl.selectedCategory == cat;
-                return ChoiceChip(
-                  label: Text(cat),
-                  selected: selected,
-                  selectedColor: A3eynColors.accentOrange,
-                  backgroundColor: A3eynColors.primaryNavy,
-                  labelStyle: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? Colors.white : A3eynColors.secondarySilver,
-                  ),
-                  onSelected: (_) => ctrl.setCategoryFilter(cat),
+                return StudioChip(
+                  label: cat,
+                  selected: ctrl.selectedCategory == cat,
+                  onTap: () => ctrl.setCategoryFilter(cat),
                 );
               },
             ),
@@ -382,7 +459,7 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
             child: scripts.isEmpty
                 ? const Center(
                     child: Text(
-                      'لا توجد سكريبتات مطابقة للبحث',
+                      'لا توجد نصوص مطابقة لبحثك الحالي',
                       style: TextStyle(color: A3eynColors.secondarySilver),
                     ),
                   )
@@ -395,25 +472,35 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                       final estSec = doc.estimatedDurationSeconds(
                           wpm: ctrl.settings.estimatedWpm);
 
-                      return InkWell(
+                      return GestureDetector(
                         onTap: () {
+                          HapticFeedback.selectionClick();
                           ctrl.selectScript(doc.id);
                           setState(() => _compactTabIndex = 1);
                         },
-                        borderRadius: BorderRadius.circular(14),
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          padding: const EdgeInsets.all(13),
                           decoration: BoxDecoration(
                             color: isSelected
                                 ? A3eynColors.cardNavy
                                 : A3eynColors.primaryNavy,
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(15),
                             border: Border.all(
                               color: isSelected
                                   ? A3eynColors.accentOrange
                                   : A3eynColors.borderSubtle,
-                              width: isSelected ? 1.8 : 1.0,
+                              width: isSelected ? 1.7 : 1.0,
                             ),
+                            boxShadow: isSelected
+                                ? [
+                                    BoxShadow(
+                                      color: A3eynColors.accentOrange
+                                          .withValues(alpha: 0.16),
+                                      blurRadius: 12,
+                                    ),
+                                  ]
+                                : null,
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -426,12 +513,12 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         fontSize: 14,
                                       ),
                                     ),
                                   ),
-                                  InkWell(
+                                  GestureDetector(
                                     onTap: () {
                                       ctrl.selectScript(doc.id);
                                       ctrl.updateActiveScript(
@@ -441,7 +528,7 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                                       doc.isFavorite
                                           ? Icons.star_rounded
                                           : Icons.star_border_rounded,
-                                      size: 20,
+                                      size: 21,
                                       color: doc.isFavorite
                                           ? A3eynColors.gold
                                           : A3eynColors.secondarySilver,
@@ -456,52 +543,78 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 12,
+                                  height: 1.45,
                                   color: A3eynColors.secondarySilver
-                                      .withValues(alpha: 0.8),
+                                      .withValues(alpha: 0.82),
                                 ),
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 10),
                               Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
                                   Container(
+                                    height: 26,
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 2),
+                                        horizontal: 10),
                                     decoration: BoxDecoration(
                                       color: A3eynColors.deepStudioBg,
-                                      borderRadius: BorderRadius.circular(6),
+                                      borderRadius: BorderRadius.circular(8),
                                     ),
-                                    child: Text(
-                                      '${doc.wordCount} كلمة • $estSecث',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: A3eynColors.gold,
+                                    child: Center(
+                                      child: Text(
+                                        '${doc.wordCount} كلمة • $estSec ثانية',
+                                        textHeightBehavior:
+                                            const TextHeightBehavior(
+                                          applyHeightToFirstAscent: false,
+                                          applyHeightToLastDescent: false,
+                                        ),
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          height: 1.1,
+                                          color: A3eynColors.gold,
+                                        ),
                                       ),
                                     ),
                                   ),
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      InkWell(
-                                        onTap: () => ctrl.duplicateScript(doc.id),
-                                        child: const Padding(
-                                          padding: EdgeInsets.all(4),
-                                          child: Icon(Icons.copy_rounded,
+                                      Tooltip(
+                                        message: 'تكرار النص',
+                                        child: InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          onTap: () =>
+                                              ctrl.duplicateScript(doc.id),
+                                          child: const Padding(
+                                            padding: EdgeInsets.all(5),
+                                            child: Icon(
+                                              Icons.copy_rounded,
                                               size: 16,
-                                              color: A3eynColors.secondarySilver),
+                                              color:
+                                                  A3eynColors.secondarySilver,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                       if (ctrl.allScripts.length > 1)
-                                        InkWell(
-                                          onTap: () => ctrl.deleteScript(doc.id),
-                                          child: const Padding(
-                                            padding: EdgeInsets.all(4),
-                                            child: Icon(
+                                        Tooltip(
+                                          message: 'حذف النص',
+                                          child: InkWell(
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            onTap: () =>
+                                                ctrl.deleteScript(doc.id),
+                                            child: const Padding(
+                                              padding: EdgeInsets.all(5),
+                                              child: Icon(
                                                 Icons.delete_outline_rounded,
                                                 size: 17,
-                                                color: Color(0xFFF87171)),
+                                                color: Color(0xFFF87171),
+                                              ),
+                                            ),
                                           ),
                                         ),
                                     ],
@@ -520,7 +633,7 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
     );
   }
 
-  // ==================== اللوحة ٢: محرر السكريبت الذكي وحاسبة الريلز ====================
+  // ==================== اللوحة الثانية: محرر النصوص الذكي ====================
   Widget _buildEditorPane() {
     final doc = ctrl.activeScript;
     final settings = ctrl.settings;
@@ -529,21 +642,25 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
         doc.estimatedDurationSeconds(wpm: settings.estimatedWpm);
 
     Color durationBadgeColor = A3eynColors.emerald;
-    String durationHint = 'مثالي للريلز';
+    String durationHint = 'مناسب للمقاطع القصيرة';
     if (estSeconds > 90) {
       durationBadgeColor = A3eynColors.accentOrange;
-      durationHint = 'فيديو طويل';
+      durationHint = 'مقطع طويل';
     } else if (estSeconds > 62) {
       durationBadgeColor = A3eynColors.gold;
-      durationHint = 'ريلز 90ث';
+      durationHint = 'مقطع متوسط';
     }
+
+    final categories = ScriptDocument.defaultCategories
+        .where((c) => c != 'جميع النصوص')
+        .toList();
 
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // صف العنوان والتصنيف
+          // العنوان والتصنيف
           Row(
             children: [
               Expanded(
@@ -551,11 +668,13 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                 child: TextField(
                   controller: _titleTextCtrl,
                   style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.w800),
+                      fontSize: 16, fontWeight: FontWeight.w700),
                   decoration: const InputDecoration(
-                    labelText: 'عنوان السكريبت',
-                    prefixIcon: Icon(Icons.title_rounded,
-                        color: A3eynColors.accentOrange),
+                    labelText: 'عنوان النص',
+                    prefixIcon: Icon(
+                      Icons.article_rounded,
+                      color: A3eynColors.accentOrange,
+                    ),
                   ),
                   onChanged: (val) => ctrl.updateActiveScript(title: val),
                 ),
@@ -565,20 +684,22 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                 flex: 3,
                 child: DropdownButtonFormField<String>(
                   isExpanded: true,
-                  initialValue: ScriptDocument.defaultCategories
-                          .where((c) => c != 'الكل')
-                          .contains(doc.category)
+                  initialValue: categories.contains(doc.category)
                       ? doc.category
-                      : 'ريلز إعلاني',
+                      : categories.first,
                   dropdownColor: A3eynColors.cardNavy,
                   decoration: const InputDecoration(labelText: 'التصنيف'),
-                  items: ScriptDocument.defaultCategories
-                      .where((c) => c != 'الكل')
-                      .map((cat) => DropdownMenuItem(
-                            value: cat,
-                            child: Text(cat,
-                                style: const TextStyle(fontSize: 13.5)),
-                          ))
+                  items: categories
+                      .map(
+                        (cat) => DropdownMenuItem(
+                          value: cat,
+                          child: Text(
+                            cat,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13.5),
+                          ),
+                        ),
+                      )
                       .toList(),
                   onChanged: (val) {
                     if (val != null) {
@@ -591,49 +712,48 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
           ),
           const SizedBox(height: 12),
 
-          // شريط الإحصائيات وقفل زمن الريلز + وضع المعاينة
+          // شريط الإحصائيات وأدوات النسخ والمعاينة
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: A3eynColors.primaryNavy,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(15),
               border: Border.all(color: A3eynColors.borderSubtle),
             ),
             child: Wrap(
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 12,
-              runSpacing: 8,
+              runSpacing: 10,
               children: [
                 Wrap(
-                  spacing: 12,
-                  runSpacing: 6,
+                  spacing: 10,
+                  runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    _statPill(Icons.notes_rounded, '$words كلمة',
-                        A3eynColors.secondarySilver),
+                    _statPill(
+                      Icons.notes_rounded,
+                      '$words كلمة',
+                      A3eynColors.secondarySilver,
+                    ),
                     _statPill(
                       Icons.timer_rounded,
-                      'المدة المتوقعة: $estSecondsث ($durationHint)',
+                      'الزمن المقدر: $estSeconds ثانية ($durationHint)',
                       durationBadgeColor,
                     ),
-                    FilterChip(
+                    StudioChip(
+                      label: settings.targetDurationSeconds > 0
+                          ? 'تثبيت الزمن: ${settings.targetDurationSeconds} ثانية'
+                          : 'تثبيت زمن القراءة (٥٥ ثانية)',
+                      icon: Icons.lock_clock_rounded,
                       selected: settings.targetDurationSeconds > 0,
-                      selectedColor:
-                          A3eynColors.accentOrange.withValues(alpha: 0.25),
-                      checkmarkColor: A3eynColors.accentOrange,
-                      label: Text(
-                        settings.targetDurationSeconds > 0
-                            ? 'قفل المدة: ${settings.targetDurationSeconds}ث'
-                            : 'تفعيل قفل المدة (55ث)',
-                        style: const TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w700),
-                      ),
-                      onSelected: (enabled) {
+                      height: 34,
+                      onTap: () {
+                        final enable = settings.targetDurationSeconds <= 0;
                         ctrl.updateSettings(
                           settings.copyWith(
                             targetDurationSeconds:
-                                enabled ? doc.targetSeconds.clamp(20, 600) : 0,
+                                enable ? doc.targetSeconds.clamp(20, 600) : 0,
                           ),
                         );
                       },
@@ -643,45 +763,49 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      tooltip: 'لصق من الحافظة',
-                      visualDensity: VisualDensity.compact,
+                    StudioIconButton(
+                      icon: Icons.content_paste_rounded,
+                      tooltip: 'لصق نص من الحافظة',
+                      size: 38,
                       onPressed: () async {
                         final data = await Clipboard.getData('text/plain');
                         if (data?.text != null && data!.text!.isNotEmpty) {
                           _insertCueAtCursor(data.text!);
                         }
                       },
-                      icon: const Icon(Icons.content_paste_rounded, size: 19),
                     ),
-                    IconButton(
-                      tooltip: 'نسخ السكريبت',
-                      visualDensity: VisualDensity.compact,
+                    const SizedBox(width: 6),
+                    StudioIconButton(
+                      icon: Icons.copy_all_rounded,
+                      tooltip: 'نسخ النص بالكامل',
+                      size: 38,
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: doc.content));
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('تم نسخ السكريبت للحافظة')),
+                          const SnackBar(
+                            content: Text('تم نسخ النص إلى الحافظة بنجاح'),
+                          ),
                         );
                       },
-                      icon: const Icon(Icons.copy_all_rounded, size: 19),
                     ),
-                    const SizedBox(width: 6),
-                    SegmentedButton<bool>(
-                      segments: const [
-                        ButtonSegment(
+                    const SizedBox(width: 10),
+                    StudioSegmentedBar<bool>(
+                      height: 38,
+                      selectedValue: _previewRichMode,
+                      onChanged: (val) =>
+                          setState(() => _previewRichMode = val),
+                      items: const [
+                        StudioSegmentItem(
                           value: false,
-                          icon: Icon(Icons.edit_rounded, size: 16),
-                          label: Text('تحرير', style: TextStyle(fontSize: 12)),
+                          label: 'تحرير النص',
+                          icon: Icons.edit_rounded,
                         ),
-                        ButtonSegment(
+                        StudioSegmentItem(
                           value: true,
-                          icon: Icon(Icons.visibility_rounded, size: 16),
-                          label: Text('معاينة', style: TextStyle(fontSize: 12)),
+                          label: 'معاينة العرض',
+                          icon: Icons.visibility_rounded,
                         ),
                       ],
-                      selected: {_previewRichMode},
-                      onSelectionChanged: (s) =>
-                          setState(() => _previewRichMode = s.first),
                     ),
                   ],
                 ),
@@ -690,55 +814,46 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
           ),
           const SizedBox(height: 10),
 
-          // شريط إدراج وسوم الإخراج الذكية بضغطة واحدة
+          // شريط إدراج علامات الإخراج المتمركزة
           if (!_previewRichMode)
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
                   const Text(
-                    'وسوم الإخراج:',
+                    'إدراج علامة إخراج:',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 12.5,
                       fontWeight: FontWeight.w700,
                       color: A3eynColors.secondarySilver,
                     ),
                   ),
                   const SizedBox(width: 8),
-                  _cueInsertButton(
-                      '[هوك]', '\n[هوك]\n', A3eynColors.accentOrange),
-                  _cueInsertButton('[قيمة]', '\n[قيمة]\n', A3eynColors.gold),
-                  _cueInsertButton('[CTA]', '\n[CTA]\n', A3eynColors.emerald),
-                  _cueInsertButton(
-                      'وقفة تنفس', '\n[وقفة 1ث]\n', A3eynColors.gold),
-                  _cueInsertButton('تغيير نبرة', ' [تغيير نبرة] ',
-                      const Color(0xFF38BDF8)),
-                  _cueInsertButton('نبرة حماسية', ' [نبرة حماسية] ',
-                      const Color(0xFF38BDF8)),
-                  Padding(
-                    padding: const EdgeInsets.only(left: 6),
-                    child: ActionChip(
-                      visualDensity: VisualDensity.compact,
-                      backgroundColor: A3eynColors.cardNavy,
-                      side: const BorderSide(color: A3eynColors.accentOrange),
-                      label: const Text(
-                        '*تشديد كلمة*',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                          color: A3eynColors.accentOrange,
-                        ),
-                      ),
-                      onPressed: () =>
-                          _insertCueAtCursor('*كلمة مهمة*', wrapSelection: true),
-                    ),
+                  _cueButton('مقدمة جاذبة', '\n[مقدمة جاذبة]\n',
+                      A3eynColors.accentOrange),
+                  _cueButton(
+                      'الفكرة الرئيسية', '\n[الفكرة الرئيسية]\n', A3eynColors.gold),
+                  _cueButton('دعوة لاتخاذ إجراء', '\n[دعوة لاتخاذ إجراء]\n',
+                      A3eynColors.emerald),
+                  _cueButton(
+                      'وقفة قصيرة', '\n[وقفة قصيرة]\n', A3eynColors.gold),
+                  _cueButton(
+                      'نبرة حماسية', ' [نبرة حماسية] ', A3eynColors.skyInfo),
+                  StudioChip(
+                    label: 'تمييز كلمة مهمة',
+                    icon: Icons.auto_fix_high_rounded,
+                    selected: false,
+                    accentColor: A3eynColors.accentOrange,
+                    height: 34,
+                    onTap: () =>
+                        _insertCueAtCursor('*كلمة مهمة*', wrapSelection: true),
                   ),
                 ],
               ),
             ),
           const SizedBox(height: 10),
 
-          // منطقة الكتابة أو المعاينة الحية
+          // مساحة المحرر أو المعاينة الحية
           Expanded(
             child: _previewRichMode
                 ? Container(
@@ -746,7 +861,7 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                     decoration: BoxDecoration(
                       color: PrompterThemePalette.of(settings.colorTheme)
                           .background,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(18),
                       border: Border.all(color: A3eynColors.gold, width: 1.4),
                     ),
                     child: SingleChildScrollView(
@@ -754,7 +869,7 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                         content: doc.content,
                         settings: settings,
                         palette: PrompterThemePalette.of(settings.colorTheme),
-                        scaleFactor: 0.62,
+                        scaleFactor: 0.65,
                       ),
                     ),
                   )
@@ -763,54 +878,52 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                     maxLines: null,
                     expands: true,
                     textAlignVertical: TextAlignVertical.top,
-                    style: const TextStyle(
-                      fontFamily: 'Cairo',
-                      fontSize: 18,
-                      height: 1.7,
-                      fontWeight: FontWeight.w600,
+                    style: TextStyle(
+                      fontFamily: settings.fontChoice.fontFamily,
+                      fontSize: 18.5,
+                      height: 1.75,
+                      fontWeight: FontWeight.w500,
                     ),
                     decoration: const InputDecoration(
                       hintText:
-                          'اكتب السكريبت هنا... استخدم [هوك] و [قيمة] و [CTA]، وضع الكلمات المهمة بين *نجمتين* لتلوينها تلقائياً على شاشة الملقن...',
-                      contentPadding: EdgeInsets.all(18),
+                          'اكتب نص الإلقاء هنا بوضوح... يمكنك استخدام علامات الإخراج بالأعلى أو إحاطة الكلمات المهمة بنجمتين *مثل هذا* لتمييزها تلقائياً أثناء القراءة...',
+                      contentPadding: EdgeInsets.all(20),
                     ),
                     onChanged: (val) => ctrl.updateActiveScript(content: val),
                   ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
-          // شريط الإطلاق السريع للتصوير
+          // أزرار الإطلاق الاحترافية المتمركزة بالتساوي على عرض المحرر
           Row(
             children: [
               Expanded(
-                flex: 3,
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                  ),
-                  onPressed: () => _launchPrompter(autoStart: true),
-                  icon: const Icon(Icons.rocket_launch_rounded),
-                  label: Text(
-                    settings.countdownSeconds > 0
-                        ? 'ابدأ التصوير الآن (عد تنازلي ${settings.countdownSeconds}ث)'
-                        : 'ابدأ التصوير الفوري الآن',
-                    style: const TextStyle(
-                        fontSize: 15.5, fontWeight: FontWeight.w800),
-                  ),
+                child: StudioButton(
+                  label: 'تقسيم الشاشة لنصفين مع الكاميرا',
+                  icon: Icons.vertical_split_rounded,
+                  variant: StudioButtonVariant.gold,
+                  height: 52,
+                  fontSize: 14,
+                  expand: true,
+                  glowing: true,
+                  onPressed: () =>
+                      _launchPrompter(autoStart: false, splitScreenMode: true),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
-                flex: 2,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    side: const BorderSide(color: A3eynColors.gold),
-                  ),
-                  onPressed: () => _launchPrompter(autoStart: false),
-                  icon: const Icon(Icons.fullscreen_rounded,
-                      color: A3eynColors.gold),
-                  label: const Text('معاينة وضبط العدسة'),
+                child: StudioButton(
+                  label: settings.countdownSeconds > 0
+                      ? 'بدء التصوير الكامل (عد ${settings.countdownSeconds} ثوانٍ)'
+                      : 'بدء التصوير الكامل فوراً',
+                  icon: Icons.videocam_rounded,
+                  variant: StudioButtonVariant.primary,
+                  height: 52,
+                  fontSize: 14,
+                  expand: true,
+                  glowing: true,
+                  onPressed: () =>
+                      _launchPrompter(autoStart: true, splitScreenMode: false),
                 ),
               ),
             ],
@@ -821,44 +934,54 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
   }
 
   Widget _statPill(IconData icon, String text, Color color) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 16, color: color),
-        const SizedBox(width: 5),
-        Text(
-          text,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w700,
-            color: color,
-          ),
+    return Container(
+      height: 34,
+      padding: const EdgeInsets.symmetric(horizontal: 11),
+      decoration: BoxDecoration(
+        color: A3eynColors.deepStudioBg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Center(
+        widthFactor: 1.0,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: color),
+            const SizedBox(width: 6),
+            Text(
+              text,
+              textHeightBehavior: const TextHeightBehavior(
+                applyHeightToFirstAscent: false,
+                applyHeightToLastDescent: false,
+              ),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                height: 1.15,
+                color: color,
+              ),
+            ),
+          ],
         ),
-      ],
-    );
-  }
-
-  Widget _cueInsertButton(String label, String snippet, Color color) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 6),
-      child: ActionChip(
-        visualDensity: VisualDensity.compact,
-        backgroundColor: color.withValues(alpha: 0.14),
-        side: BorderSide(color: color),
-        label: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w800,
-            color: color,
-          ),
-        ),
-        onPressed: () => _insertCueAtCursor(snippet),
       ),
     );
   }
 
-  // ==================== اللوحة ٣: معايرة DJI 4P + ريموت Wi-Fi QR ====================
+  Widget _cueButton(String label, String snippet, Color color) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: StudioChip(
+        label: label,
+        selected: false,
+        accentColor: color,
+        height: 34,
+        onTap: () => _insertCueAtCursor(snippet),
+      ),
+    );
+  }
+
+  // ==================== اللوحة الثالثة: إعدادات تقسيم الشاشة والكاميرا والتحكم اللاسلكي ====================
   Widget _buildCalibrationAndRemotePane() {
     final s = ctrl.settings;
 
@@ -867,7 +990,116 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
       child: ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          // ١. بطاقة التحكم اللاسلكي عبر الموبايل Wi-Fi / QR
+          // ١. بطاقة خاصية تقسيم الشاشة لنصفين لوضع الكاميرا أمام الآيباد أو التابلت
+          _sectionCard(
+            title: 'تقسيم الشاشة لنصفين لوضع الكاميرا',
+            icon: Icons.vertical_split_rounded,
+            highlightGold: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'عند وضع الكاميرا مباشرةً أمام الآيباد أو التابلت، يقسم هذا الوضع الشاشة إلى نصفين: نصف معتم خلف عدسة الكاميرا لمنع التوهج، ونصف يعرض النص بمحاذاة العدسة تماماً.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.5,
+                    color: A3eynColors.secondarySilver,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                StudioButton(
+                  label: s.splitScreenCameraMode
+                      ? 'وضع تقسيم الشاشة مفعّل — افتح شاشة التصوير'
+                      : 'تفعيل وفتح شاشة التصوير المقسمة الآن',
+                  icon: Icons.videocam_rounded,
+                  variant: s.splitScreenCameraMode
+                      ? StudioButtonVariant.primary
+                      : StudioButtonVariant.gold,
+                  height: 46,
+                  fontSize: 13.5,
+                  expand: true,
+                  onPressed: () =>
+                      _launchPrompter(autoStart: false, splitScreenMode: true),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'اتجاه تقسيم الشاشة:',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: StudioButton(
+                        label: 'جانبي (يمين ويسار)',
+                        icon: Icons.vertical_split_rounded,
+                        height: 42,
+                        fontSize: 12,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        variant: s.splitAxis == SplitAxisMode.sideBySide
+                            ? StudioButtonVariant.primary
+                            : StudioButtonVariant.secondary,
+                        onPressed: () => ctrl.updateSettings(
+                          s.copyWith(
+                            splitScreenCameraMode: true,
+                            splitAxis: SplitAxisMode.sideBySide,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: StudioButton(
+                        label: 'طولي (أعلى وأسفل)',
+                        icon: Icons.horizontal_split_rounded,
+                        height: 42,
+                        fontSize: 12,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        variant: s.splitAxis == SplitAxisMode.topBottom
+                            ? StudioButtonVariant.primary
+                            : StudioButtonVariant.secondary,
+                        onPressed: () => ctrl.updateSettings(
+                          s.copyWith(
+                            splitScreenCameraMode: true,
+                            splitAxis: SplitAxisMode.topBottom,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                StudioButton(
+                  label: s.cameraOnFirstHalf
+                      ? 'تبديل الموضع (الكاميرا حالياً في النصف الأول)'
+                      : 'تبديل الموضع (الكاميرا حالياً في النصف الثاني)',
+                  icon: Icons.swap_horiz_rounded,
+                  variant: StudioButtonVariant.secondary,
+                  height: 40,
+                  fontSize: 12,
+                  expand: true,
+                  onPressed: () => ctrl.swapSplitHalves(),
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  activeThumbColor: A3eynColors.accentOrange,
+                  title: const Text(
+                    'إعتام كامل خلف الكاميرا عند بدء التصوير',
+                    style:
+                        TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                  value: s.pureBlackBehindCamera,
+                  onChanged: (v) => ctrl
+                      .updateSettings(s.copyWith(pureBlackBehindCamera: v)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // ٢. بطاقة التحكم اللاسلكي عبر الهاتف
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -876,8 +1108,8 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                 begin: Alignment.topRight,
                 end: Alignment.bottomLeft,
               ),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: A3eynColors.gold, width: 1.3),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: A3eynColors.borderSubtle),
             ),
             child: Column(
               children: [
@@ -888,92 +1120,61 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                     const SizedBox(width: 8),
                     const Expanded(
                       child: Text(
-                        'ريموت الموبايل اللاسلكي (Wi-Fi / QR)',
+                        'التحكم اللاسلكي من الهاتف (بدون إنترنت)',
                         style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
                         ),
                       ),
                     ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'تحديث عنوان الشبكة',
+                    StudioIconButton(
+                      icon: Icons.refresh_rounded,
+                      tooltip: 'تحديث اتصال الشبكة المحلية',
+                      size: 36,
                       onPressed: widget.onRefreshWifiServer,
-                      icon: const Icon(Icons.refresh_rounded, size: 18),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'امسح الكود بكاميرا موبايلك للتحكم بالسرعة والتشغيل وتعديل النص عن بُعد والتابلت مركّب على كاميرا DJI (يعمل أوفلاين بدون إنترنت)',
+                  'امسح الرمز بكاميرا هاتفك المتصل بنفس شبكة التابلت للتحكم في السرعة وتقسيم الشاشة وتعديل النص عن بُعد.',
                   style: TextStyle(
                     fontSize: 11.5,
+                    height: 1.45,
                     color: A3eynColors.secondarySilver,
                   ),
                 ),
                 const SizedBox(height: 12),
-                QrCodeBox(data: ctrl.wifiServerUrl, size: 156),
+                QrCodeBox(data: ctrl.wifiServerUrl, size: 150),
                 const SizedBox(height: 10),
-                InkWell(
-                  onTap: () {
+                StudioButton(
+                  label: ctrl.wifiServerUrl.isEmpty
+                      ? 'بانتظار الاتصال بالشبكة المحلية'
+                      : 'نسخ رابط التحكم: ${ctrl.wifiServerUrl}',
+                  icon: Icons.link_rounded,
+                  variant: StudioButtonVariant.secondary,
+                  height: 38,
+                  fontSize: 12,
+                  onPressed: () {
                     if (ctrl.wifiServerUrl.isNotEmpty) {
                       Clipboard.setData(
                           ClipboardData(text: ctrl.wifiServerUrl));
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                            content: Text('تم نسخ رابط الريموت المحلي')),
+                          content: Text('تم نسخ رابط التحكم المحلي بنجاح'),
+                        ),
                       );
                     }
                   },
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: A3eynColors.deepStudioBg,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.link_rounded,
-                            size: 16, color: A3eynColors.gold),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            ctrl.wifiServerUrl.isEmpty
-                                ? 'بانتظار شبكة Wi-Fi...'
-                                : ctrl.wifiServerUrl,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              color: A3eynColors.gold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'الأجهزة المتصلة حالياً: ${ctrl.connectedRemoteClients}',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: ctrl.connectedRemoteClients > 0
-                        ? A3eynColors.emerald
-                        : A3eynColors.secondarySilver,
-                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
-          // ٢. وضع تثبيت التابلت مع كاميرا DJI 4P
+          // ٣. معايرة الزجاج العاكس واتجاه النص والمسافة
           _sectionCard(
-            title: 'معايرة التثبيت مع كاميرا DJI 4P',
+            title: 'معايرة الزجاج العاكس ومسافة العدسة',
             icon: Icons.camera_enhance_rounded,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -981,148 +1182,137 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: _rigModeOptionCard(
-                        selected: s.rigMode == RigMountMode.beamSplitter,
-                        title: 'زجاج عاكس',
-                        subtitle: 'Mirror + OLED أسود',
-                        icon: Icons.flip_rounded,
-                        onTap: () =>
-                            ctrl.applyRigMountMode(RigMountMode.beamSplitter),
+                      child: StudioButton(
+                        label: 'قراءة مباشرة',
+                        icon: Icons.tablet_mac_rounded,
+                        height: 44,
+                        fontSize: 12.5,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        variant: s.rigMode == RigMountMode.directMount
+                            ? StudioButtonVariant.primary
+                            : StudioButtonVariant.secondary,
+                        onPressed: () =>
+                            ctrl.applyRigMountMode(RigMountMode.directMount),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: _rigModeOptionCard(
-                        selected: s.rigMode == RigMountMode.directMount,
-                        title: 'تثبيت مباشر',
-                        subtitle: 'قرب حافة العدسة',
-                        icon: Icons.tablet_android_rounded,
-                        onTap: () =>
-                            ctrl.applyRigMountMode(RigMountMode.directMount),
+                      child: StudioButton(
+                        label: 'زجاج عاكس',
+                        icon: Icons.flip_rounded,
+                        height: 44,
+                        fontSize: 12.5,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        variant: s.rigMode == RigMountMode.beamSplitter
+                            ? StudioButtonVariant.primary
+                            : StudioButtonVariant.secondary,
+                        onPressed: () =>
+                            ctrl.applyRigMountMode(RigMountMode.beamSplitter),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 const Text(
-                  'اتجاه عكس الشاشة (Mirror 4-Way):',
+                  'اتجاه عكس النص:',
                   style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    _choiceChip(
-                      'عادي',
-                      s.mirrorMode == MirrorMode.none,
-                      () => ctrl.updateSettings(
+                    StudioChip(
+                      label: 'طبيعي',
+                      selected: s.mirrorMode == MirrorMode.none,
+                      onTap: () => ctrl.updateSettings(
                           s.copyWith(mirrorMode: MirrorMode.none)),
                     ),
-                    _choiceChip(
-                      'مرآة أفقية (زجاج)',
-                      s.mirrorMode == MirrorMode.horizontal,
-                      () => ctrl.updateSettings(
+                    StudioChip(
+                      label: 'عكس أفقي للزجاج',
+                      selected: s.mirrorMode == MirrorMode.horizontal,
+                      onTap: () => ctrl.updateSettings(
                           s.copyWith(mirrorMode: MirrorMode.horizontal)),
                     ),
-                    _choiceChip(
-                      'مرآة عمودية',
-                      s.mirrorMode == MirrorMode.vertical,
-                      () => ctrl.updateSettings(
+                    StudioChip(
+                      label: 'عكس عمودي',
+                      selected: s.mirrorMode == MirrorMode.vertical,
+                      onTap: () => ctrl.updateSettings(
                           s.copyWith(mirrorMode: MirrorMode.vertical)),
                     ),
-                    _choiceChip(
-                      '180° مزدوج',
-                      s.mirrorMode == MirrorMode.both,
-                      () => ctrl.updateSettings(
+                    StudioChip(
+                      label: 'تدوير ١٨٠°',
+                      selected: s.mirrorMode == MirrorMode.both,
+                      onTap: () => ctrl.updateSettings(
                           s.copyWith(mirrorMode: MirrorMode.both)),
                     ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 const Text(
-                  'مسافة الوقوف عن عدسة DJI (تضبط عرض السطر لمنع حركة العين):',
+                  'مسافة الجلوس أو الوقوف أمام الكاميرا:',
                   style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    _choiceChip(
-                      'قريب 0.7م',
-                      s.djiDistancePreset == DjiDistancePreset.close07m,
-                      () => ctrl
+                    StudioChip(
+                      label: 'قريبة (٧٠ سم)',
+                      selected:
+                          s.djiDistancePreset == DjiDistancePreset.close07m,
+                      onTap: () => ctrl
                           .applyDjiDistancePreset(DjiDistancePreset.close07m),
                     ),
-                    _choiceChip(
-                      'متوسط 1.3م',
-                      s.djiDistancePreset == DjiDistancePreset.medium13m,
-                      () => ctrl
+                    StudioChip(
+                      label: 'متوسطة (١٫٣ متر)',
+                      selected:
+                          s.djiDistancePreset == DjiDistancePreset.medium13m,
+                      onTap: () => ctrl
                           .applyDjiDistancePreset(DjiDistancePreset.medium13m),
                     ),
-                    _choiceChip(
-                      'بعيد 2.2م+',
-                      s.djiDistancePreset == DjiDistancePreset.far22m,
-                      () =>
+                    StudioChip(
+                      label: 'بعيدة (٢٫٢ متر)',
+                      selected: s.djiDistancePreset == DjiDistancePreset.far22m,
+                      onTap: () =>
                           ctrl.applyDjiDistancePreset(DjiDistancePreset.far22m),
                     ),
                   ],
                 ),
-                if (s.rigMode == RigMountMode.directMount) ...[
-                  const SizedBox(height: 12),
-                  const Text(
-                    'موقع عدسة DJI بالنسبة للتابلت:',
-                    style:
-                        TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      _choiceChip(
-                        'فوق التابلت',
-                        s.lensEdgePosition == LensEdgePosition.top,
-                        () => ctrl.updateSettings(
-                            s.copyWith(lensEdgePosition: LensEdgePosition.top)),
-                      ),
-                      _choiceChip(
-                        'تحت التابلت',
-                        s.lensEdgePosition == LensEdgePosition.bottom,
-                        () => ctrl.updateSettings(s.copyWith(
-                            lensEdgePosition: LensEdgePosition.bottom)),
-                      ),
-                      _choiceChip(
-                        'يمين التابلت',
-                        s.lensEdgePosition == LensEdgePosition.right,
-                        () => ctrl.updateSettings(s.copyWith(
-                            lensEdgePosition: LensEdgePosition.right)),
-                      ),
-                      _choiceChip(
-                        'يسار التابلت',
-                        s.lensEdgePosition == LensEdgePosition.left,
-                        () => ctrl.updateSettings(s.copyWith(
-                            lensEdgePosition: LensEdgePosition.left)),
-                      ),
-                    ],
-                  ),
-                ],
               ],
             ),
           ),
           const SizedBox(height: 12),
 
-          // ٣. السرعة والخط ومنطقة التركيز
+          // ٤. الخطوط، السرعة، والألوان
           _sectionCard(
-            title: 'السرعة، الخط، ومنطقة النظر',
-            icon: Icons.speed_rounded,
+            title: 'الخطوط العربية، السرعة، والسمة البصرية',
+            icon: Icons.text_fields_rounded,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const Text(
+                  'نوع الخط العربي في شاشة التلقين:',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: PrompterFontChoice.values.map((f) {
+                    return StudioChip(
+                      label: f.arabicLabel,
+                      selected: s.fontChoice == f,
+                      onTap: () =>
+                          ctrl.updateSettings(s.copyWith(fontChoice: f)),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
                 _labeledSlider(
                   label: 'سرعة التمرير',
-                  valueText: '${s.scrollSpeed.round()} (${s.estimatedWpm} ك/د)',
+                  valueText: '${s.estimatedWpm} كلمة في الدقيقة',
                   value: s.scrollSpeed,
                   min: 15,
                   max: 240,
@@ -1132,19 +1322,20 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                 ),
                 _labeledSlider(
                   label: 'حجم الخط العربي',
-                  valueText: '${s.fontSize.round()} pt',
+                  valueText: '${s.fontSize.round()} نقطة',
                   value: s.fontSize,
-                  min: 26,
+                  min: 24,
                   max: 110,
                   onChanged: (v) => ctrl.updateSettings(
                     s.copyWith(
-                        fontSize: v,
-                        djiDistancePreset: DjiDistancePreset.custom),
+                      fontSize: v,
+                      djiDistancePreset: DjiDistancePreset.custom,
+                    ),
                   ),
                 ),
                 _labeledSlider(
-                  label: 'عرض منطقة النظر (Eye-Zone)',
-                  valueText: '${(s.eyeZoneWidthFactor * 100).round()}%',
+                  label: 'عرض عمود القراءة لتثبيت نظرة العين',
+                  valueText: '${(s.eyeZoneWidthFactor * 100).round()}٪',
                   value: s.eyeZoneWidthFactor,
                   min: 0.35,
                   max: 0.96,
@@ -1156,39 +1347,30 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                   ),
                 ),
                 _labeledSlider(
-                  label: 'ارتفاع شريط العدسة البؤري',
-                  valueText: '${(s.eyeLineVerticalPos * 100).round()}%',
+                  label: 'ارتفاع شريط التركيز البؤري',
+                  valueText: '${(s.eyeLineVerticalPos * 100).round()}٪',
                   value: s.eyeLineVerticalPos,
                   min: 0.18,
-                  max: 0.80,
-                  onChanged: (v) => ctrl.updateSettings(
-                    s.copyWith(eyeLineVerticalPos: v),
-                  ),
-                ),
-                _labeledSlider(
-                  label: 'تباعد الأسطر',
-                  valueText: s.lineHeight.toStringAsFixed(2),
-                  value: s.lineHeight,
-                  min: 1.25,
-                  max: 2.20,
+                  max: 0.78,
                   onChanged: (v) =>
-                      ctrl.updateSettings(s.copyWith(lineHeight: v)),
+                      ctrl.updateSettings(s.copyWith(eyeLineVerticalPos: v)),
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'ثيم شاشة التلقين:',
+                  'ألوان شاشة التلقين:',
                   style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: PrompterColorTheme.values.map((theme) {
                     final pal = PrompterThemePalette.of(theme);
-                    return _choiceChip(
-                      pal.label,
-                      s.colorTheme == theme,
-                      () => ctrl.updateSettings(s.copyWith(colorTheme: theme)),
+                    return StudioChip(
+                      label: pal.label,
+                      selected: s.colorTheme == theme,
+                      onTap: () =>
+                          ctrl.updateSettings(s.copyWith(colorTheme: theme)),
                     );
                   }).toList(),
                 ),
@@ -1197,49 +1379,63 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
           ),
           const SizedBox(height: 12),
 
-          // ٤. المزامنة والتحكم الذكي بالصوت والبلوتوث
+          // ٥. المؤثرات السينمائية والتحكم الذكي
           _sectionCard(
-            title: 'المزامنة والتحكم بدون لمس',
-            icon: Icons.settings_remote_rounded,
+            title: 'المؤثرات السينمائية والتحكم الصوتي',
+            icon: Icons.auto_awesome_motion_rounded,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Wrap(
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   spacing: 8,
-                  runSpacing: 6,
+                  runSpacing: 8,
                   children: [
                     const Text(
-                      'العد التنازلي قبل البدء:',
+                      'العد التنازلي قبل التصوير:',
                       style: TextStyle(
                           fontSize: 12.5, fontWeight: FontWeight.w700),
                     ),
                     Wrap(
                       spacing: 6,
                       children: [0, 3, 5, 10].map((sec) {
-                        return _choiceChip(
-                          sec == 0 ? 'فوري' : '$secث',
-                          s.countdownSeconds == sec,
-                          () => ctrl.updateSettings(
+                        return StudioChip(
+                          label: sec == 0 ? 'فوري' : '$sec ثوانٍ',
+                          height: 32,
+                          selected: s.countdownSeconds == sec,
+                          onTap: () => ctrl.updateSettings(
                               s.copyWith(countdownSeconds: sec)),
                         );
                       }).toList(),
                     ),
                   ],
                 ),
-                const Divider(height: 18, color: A3eynColors.borderSubtle),
+                const Divider(height: 20, color: A3eynColors.borderSubtle),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  activeThumbColor: A3eynColors.gold,
+                  title: const Text(
+                    'المؤثرات البصرية والتوهج البؤري السينمائي',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'إطار الكاميرا الاحترافي وحلقة العد المتحركة والموجات الصوتية',
+                    style: TextStyle(
+                        fontSize: 11, color: A3eynColors.secondarySilver),
+                  ),
+                  value: s.cinemaEffects,
+                  onChanged: (v) =>
+                      ctrl.updateSettings(s.copyWith(cinemaEffects: v)),
+                ),
                 SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
                   dense: true,
                   activeThumbColor: A3eynColors.accentOrange,
                   title: const Text(
-                    'كلاكيت مزامنة DJI (فلاش + نغمة Slate)',
+                    'إشارة الكلاكيت الضوئية والصوتية للمزامنة',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: const Text(
-                    'يصدر وميضاً ونغمة قبل النص لمزامنة صوت وفيديو DJI بالمونتاج',
-                    style: TextStyle(
-                        fontSize: 11, color: A3eynColors.secondarySilver),
                   ),
                   value: s.djiClapperSync,
                   onChanged: (v) =>
@@ -1250,11 +1446,11 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                   dense: true,
                   activeThumbColor: A3eynColors.emerald,
                   title: const Text(
-                    'التمرير الصوتي الذكي (يتحرك مع صوتك)',
+                    'التتبع الصوتي الذكي عبر المايكروفون',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                   ),
                   subtitle: const Text(
-                    'يتوقف النص تلقائياً عندما تسكت أو ترتجل خارج النص',
+                    'ينساب النص أثناء حديثك ويتوقف تلقائياً عند السكوت',
                     style: TextStyle(
                         fontSize: 11, color: A3eynColors.secondarySilver),
                   ),
@@ -1264,7 +1460,7 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                     if (!ok && mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('يرجى منح صلاحية المايكروفون أولاً'),
+                          content: Text('يرجى السماح بصلاحية المايكروفون أولاً'),
                         ),
                       );
                     }
@@ -1272,8 +1468,8 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                 ),
                 if (s.voiceScrollEnabled)
                   _labeledSlider(
-                    label: 'حساسية المايكروفون',
-                    valueText: '${(s.voiceThreshold * 100).round()}%',
+                    label: 'حساسية التقاط الصوت',
+                    valueText: '${(s.voiceThreshold * 100).round()}٪',
                     value: s.voiceThreshold,
                     min: 0.05,
                     max: 0.55,
@@ -1285,41 +1481,12 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                   dense: true,
                   activeThumbColor: A3eynColors.gold,
                   title: const Text(
-                    'دعم ريموت البلوتوث وأزرار الصوت',
+                    'التحكم عبر جهاز البلوتوث وأزرار الصوت',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: const Text(
-                    'تحكم بالسرعة والتشغيل من أي ريموت بلوتوث أو كيبورد',
-                    style: TextStyle(
-                        fontSize: 11, color: A3eynColors.secondarySilver),
                   ),
                   value: s.bluetoothVolumeRemote,
                   onChanged: (v) =>
                       ctrl.updateSettings(s.copyWith(bluetoothVolumeRemote: v)),
-                ),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  activeThumbColor: A3eynColors.accentOrange,
-                  title: const Text(
-                    'تعتيم الأسطر خارج منطقة العدسة',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                  value: s.focusDimming,
-                  onChanged: (v) =>
-                      ctrl.updateSettings(s.copyWith(focusDimming: v)),
-                ),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  activeThumbColor: A3eynColors.accentOrange,
-                  title: const Text(
-                    'رفع سطوع التابلت 100% للزجاج العاكس',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                  value: s.maxBrightnessOnPrompt,
-                  onChanged: (v) =>
-                      ctrl.updateSettings(s.copyWith(maxBrightnessOnPrompt: v)),
                 ),
               ],
             ),
@@ -1333,109 +1500,46 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
     required String title,
     required IconData icon,
     required Widget child,
+    bool highlightGold = false,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: A3eynColors.primaryNavy,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: A3eynColors.borderSubtle),
+    return Material(
+      color: A3eynColors.primaryNavy,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: highlightGold ? A3eynColors.gold : A3eynColors.borderSubtle,
+          width: highlightGold ? 1.4 : 1.0,
+        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 19, color: A3eynColors.accentOrange),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 20,
+                  color: highlightGold
+                      ? A3eynColors.gold
+                      : A3eynColors.accentOrange,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          child,
-        ],
-      ),
-    );
-  }
-
-  Widget _rigModeOptionCard({
-    required bool selected,
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: selected ? A3eynColors.cardNavy : A3eynColors.deepStudioBg,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color:
-                selected ? A3eynColors.accentOrange : A3eynColors.borderSubtle,
-            width: selected ? 1.8 : 1.0,
-          ),
-        ),
-        child: Column(
-          children: [
-            Icon(
-              icon,
-              color: selected
-                  ? A3eynColors.accentOrange
-                  : A3eynColors.secondarySilver,
+              ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              title,
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-            ),
-            Text(
-              subtitle,
-              style: const TextStyle(
-                fontSize: 10.5,
-                color: A3eynColors.secondarySilver,
-              ),
-            ),
+            const SizedBox(height: 12),
+            child,
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _choiceChip(String label, bool selected, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected
-              ? A3eynColors.accentOrange
-              : A3eynColors.deepStudioBg,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color:
-                selected ? A3eynColors.accentOrange : A3eynColors.borderSubtle,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w700,
-            color: selected ? Colors.white : A3eynColors.secondarySilver,
-          ),
         ),
       ),
     );
@@ -1456,16 +1560,18 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                label,
-                style:
-                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              Flexible(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w600),
+                ),
               ),
               Text(
                 valueText,
                 style: const TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: A3eynColors.gold,
                 ),
               ),
@@ -1488,40 +1594,47 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
       builder: (ctx) => AlertDialog(
         backgroundColor: A3eynColors.primaryNavy,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(22),
           side: const BorderSide(color: A3eynColors.gold),
         ),
         title: const Text(
-          'ريموت الموبايل عبر Wi-Fi / QR',
+          'التحكم اللاسلكي من الهاتف',
           textAlign: TextAlign.center,
-          style: TextStyle(fontWeight: FontWeight.w800),
+          style: TextStyle(fontWeight: FontWeight.w700),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text(
-              '١. تأكد أن الموبايل والتابلت على نفس شبكة Wi-Fi (أو افتح Hotspot من موبايلك للتابلت بدون إنترنت).\n٢. امسح الكود بكاميرا الموبايل لفتح ريموت المخرج فوراً:',
+              'اربط الهاتف والتابلت على نفس شبكة الواي فاي (أو نقطة الاتصال الشخصية بدون إنترنت)، ثم امسح الرمز بكاميرا الهاتف لفتح وحدة التحكم الفورية:',
               textAlign: TextAlign.center,
-              style:
-                  TextStyle(fontSize: 13, color: A3eynColors.secondarySilver),
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.5,
+                color: A3eynColors.secondarySilver,
+              ),
             ),
             const SizedBox(height: 16),
-            QrCodeBox(data: ctrl.wifiServerUrl, size: 200),
+            QrCodeBox(data: ctrl.wifiServerUrl, size: 196),
             const SizedBox(height: 12),
             SelectableText(
               ctrl.wifiServerUrl,
+              textDirection: TextDirection.ltr,
               style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
                 color: A3eynColors.gold,
               ),
             ),
           ],
         ),
+        actionsAlignment: MainAxisAlignment.center,
         actions: [
-          TextButton(
+          StudioButton(
+            label: 'إغلاق النافذة',
+            variant: StudioButtonVariant.secondary,
+            height: 42,
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('إغلاق'),
           ),
         ],
       ),
@@ -1533,56 +1646,78 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
       context: context,
       backgroundColor: A3eynColors.primaryNavy,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(22),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'اختر قالب سكريبت احترافي (@a3eyn)',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              'اختر نموذج نص احترافي جاهز للتصوير',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 14),
             ListTile(
               tileColor: A3eynColors.cardNavy,
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
+                  borderRadius: BorderRadius.circular(14)),
               leading: const Icon(Icons.bolt_rounded,
                   color: A3eynColors.accentOrange),
-              title: const Text('قالب ريلز تعليمي سريع (45-60 ثانية)',
+              title: const Text('نموذج مقطع تعليمي قصير (٤٥ إلى ٦٠ ثانية)',
                   style: TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: const Text('هيكل: هوك صادم -> 3 نقاط قيمة -> CTA واحد'),
+              subtitle: const Text(
+                  'مبني على: مقدمة جاذبة ثم ثلاث نقاط عملية ثم دعوة واضحة'),
               onTap: () {
                 Navigator.pop(ctx);
                 ctrl.createNewScript(
-                  title: 'ريلز تعليمي — ٣ خطوات عملية',
+                  title: 'مقطع تعليمي — ثلاث خطوات عملية',
                   category: 'محتوى تعليمي',
                   templateContent:
-                      '[هوك]\n*٣ أخطاء* تمنع محتواك من التحول إلى مبيعات حقيقية حتى لو مشاهداتك عالية!\n\n[وقفة 1ث]\n\n[قيمة]\nالأول: تتكلم عن نفسك بدل ما تتكلم عن وجع العميل.\nالثاني: تنطي معلومات عامة بدون *خطوة تطبيقية واضحة*.\nالثالث: تختم الفيديو بدون طلب واحد مباشر.\n\n[CTA]\nاحفظ هذا الفيديو وطبّقه على ريلزك الجاي.',
+                      '''[مقدمة جاذبة]
+ثلاثة أخطاء شائعة تمنع محتواك المرئي من التحول إلى *نتائج حقيقية* مهما ارتفع عدد المشاهدات!
+
+[وقفة قصيرة]
+
+[الفكرة الرئيسية]
+الخطأ الأول: التركيز على مقدمات طويلة بدلاً من الدخول المباشر في اهتمام المشاهد.
+الخطأ الثاني: تقديم نصائح نظرية عامة دون *خطوة تطبيقية واضحة*.
+الخطأ الثالث: إنهاء المقطع دون توجيه المشاهد إلى خطوة تالية محددة.
+
+[دعوة لاتخاذ إجراء]
+احفظ هذا النموذج وطبّقه في تصويرك القادم لتلاحظ الفرق بنفسك.''',
                 );
               },
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             ListTile(
               tileColor: A3eynColors.cardNavy,
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
+                  borderRadius: BorderRadius.circular(14)),
               leading:
                   const Icon(Icons.campaign_rounded, color: A3eynColors.gold),
-              title: const Text('قالب إعلان ميتا بيعي مباشر (Direct Response)',
+              title: const Text('نموذج إعلان تسويقي مباشر للخدمات والمنتجات',
                   style: TextStyle(fontWeight: FontWeight.w700)),
-              subtitle:
-                  const Text('هيكل: استدعاء الفئة -> المشكلة -> الحل والضمان -> CTA'),
+              subtitle: const Text(
+                  'مبني على: مخاطبة الفئة المستهدفة ثم الحل والبرهان ثم طلب التواصل'),
               onTap: () {
                 Navigator.pop(ctx);
                 ctrl.createNewScript(
-                  title: 'إعلان ميتا ممول — عرض مباشر',
-                  category: 'بيع مباشر',
+                  title: 'إعلان تسويقي — عرض خدمة احترافية',
+                  category: 'إعلان تسويقي',
                   templateContent:
-                      '[هوك]\nإذا عندك مشروع بالعراق أو الخليج وتصرف على إعلانات ميتا بدون عائد واضح.. *وقف الحملة واسمعني ٣٠ ثانية*.\n\n[وقفة 1ث]\n\n[قيمة]\nالإعلان الناجح اليوم يعتمد على *الرسالة البيعية والكرييتف* بنسبة ٨٠٪.\nلهذا جهزنا منظومة كتابة وإدارة حملات تركز على تكلفة المبيعة الفعلية مو مجرد لايكات.\n\n[CTA]\nاضغط الرابط جوّا الفيديو واحجز جلسة تشخيص حملتك الآن.',
+                      '''[مقدمة جاذبة]
+إذا كنت تدير مشروعاً تجارياً وتبحث عن *مضاعفة مبيعاتك الفعلية* بدلاً من إهدار الميزانية على نتائج غير قابلة للقياس، فهذه الرسالة موجهة إليك.
+
+[وقفة قصيرة]
+
+[الفكرة الرئيسية]
+الإعلان الناجح يعتمد أولاً على *قوة الرسالة الإقناعية ووضوح العرض* أمام العميل المناسب.
+لذلك صممنا منهجية متكاملة تربط المحتوى الإعلاني برحلة شراء سلسة ومباشرة.
+
+[دعوة لاتخاذ إجراء]
+اضغط على الرابط المرفق أسفل المقطع لحجز جلستك الاستشارية الآن.''',
                 );
               },
             ),

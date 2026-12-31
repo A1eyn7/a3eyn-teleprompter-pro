@@ -1,7 +1,7 @@
 name: a3eyn_teleprompter
-description: "A3EYN Studio Teleprompter Pro — ملقن نصوص احترافي للتابلت وكاميرات DJI"
+description: "ملقن استوديو @a3eyn الاحترافي — للتابلت وكاميرات DJI"
 publish_to: 'none'
-version: 1.0.0+1
+version: 2.0.0+2
 
 environment:
   sdk: ^3.14.0
@@ -22,6 +22,24 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   fonts:
+    - family: IBMPlexSansArabic
+      fonts:
+        - asset: assets/fonts/IBMPlexSansArabic-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/IBMPlexSansArabic-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/IBMPlexSansArabic-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/IBMPlexSansArabic-Bold.ttf
+          weight: 700
+    - family: Tajawal
+      fonts:
+        - asset: assets/fonts/Tajawal-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Tajawal-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Tajawal-ExtraBold.ttf
+          weight: 800
     - family: Cairo
       fonts:
         - asset: assets/fonts/Cairo.ttf
